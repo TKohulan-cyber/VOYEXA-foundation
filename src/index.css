@@ -1,0 +1,767 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+@import "leaflet/dist/leaflet.css";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-voyexa-navy: #0B1F3B;
+  --color-voyexa-navy-soft: #14325B;
+  --color-voyexa-cyan: #00D4FF;
+  --color-voyexa-cyan-ink: #0284C7;
+  --color-voyexa-canvas: #F5F7FA;
+  --color-voyexa-surface: #FFFFFF;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: #F5F7FA;
+    color: #0B1F3B;
+    scroll-behavior: smooth;
+  }
+
+  html.dark {
+    background-color: #0B1F3B;
+    color: #F5F7FA;
+  }
+
+  /* Stage 4H: Stealth Mode — Minimalist Deep Dark Navy Palette */
+  html.stealth-mode,
+  html.stealth-mode.dark {
+    background-color: #050E1D;
+    color: #E8EEF7;
+  }
+
+  html.stealth-mode .voyexa-royal-card {
+    background-color: rgba(8, 22, 43, 0.92);
+    border-color: rgba(0, 212, 255, 0.16);
+    box-shadow: 0 12px 32px -10px rgba(2, 6, 16, 0.8);
+  }
+
+  html.stealth-mode .voyexa-royal-hero-card {
+    background-image: linear-gradient(155deg, #07152A 0%, #050E1D 100%);
+    border-color: rgba(0, 212, 255, 0.22);
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Custom Leaflet aesthetics aligned to VOYEXA brand */
+.leaflet-container {
+  font-family: var(--font-sans);
+  background: #E7EEF5;
+  z-index: 1;
+}
+
+.dark .leaflet-container {
+  background: #091830;
+}
+
+.leaflet-popup-content-wrapper {
+  border-radius: 12px;
+  border: 1px solid #E2E8F0;
+  box-shadow: 0 10px 25px -5px rgba(11, 31, 59, 0.12);
+  padding: 0;
+}
+
+.dark .leaflet-popup-content-wrapper,
+.dark .leaflet-popup-tip {
+  background: #112A4D;
+  color: #F5F7FA;
+  border-color: #1E3A63;
+}
+
+.leaflet-popup-content {
+  margin: 0;
+}
+
+.voyexa-marker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  border: 2px solid #FFFFFF;
+  box-shadow: 0 3px 10px rgba(11, 31, 59, 0.25);
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.voyexa-marker:hover {
+  transform: scale(1.12);
+}
+
+/* Stage 3H: Royal Premium Glassmorphism, Ambient Shadows & Executive Surfaces */
+.voyexa-glass {
+  background-color: rgba(255, 255, 255, 0.8);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.dark .voyexa-glass {
+  background-color: rgba(11, 31, 59, 0.8);
+}
+
+.voyexa-royal-card {
+  box-shadow:
+    0 4px 24px -6px rgba(11, 31, 59, 0.08),
+    0 1px 3px 0 rgba(11, 31, 59, 0.04);
+}
+
+.dark .voyexa-royal-card {
+  box-shadow:
+    0 10px 30px -8px rgba(2, 8, 23, 0.55),
+    0 1px 0 0 rgba(0, 212, 255, 0.08);
+}
+
+.voyexa-royal-hero-card {
+  background-image: linear-gradient(145deg, #0B1F3B 0%, #0F2B52 52%, #07152A 100%);
+  box-shadow:
+    0 18px 40px -14px rgba(11, 31, 59, 0.42),
+    inset 0 1px 0 0 rgba(0, 212, 255, 0.18);
+}
+
+.dark .voyexa-royal-hero-card {
+  background-image: linear-gradient(145deg, #102B52 0%, #0B1F3B 55%, #061224 100%);
+  box-shadow:
+    0 20px 44px -14px rgba(2, 8, 23, 0.72),
+    inset 0 1px 0 0 rgba(0, 212, 255, 0.24);
+}
+
+.voyexa-skeleton {
+  background-color: rgba(148, 163, 184, 0.22);
+  border-radius: 0.5rem;
+}
+
+.dark .voyexa-skeleton {
+  background-color: rgba(30, 58, 99, 0.65);
+}
+
+.voyexa-skeleton-cyan {
+  background-color: rgba(0, 212, 255, 0.16);
+  border-radius: 0.5rem;
+}
+
+.dark .voyexa-skeleton-cyan {
+  background-color: rgba(0, 212, 255, 0.18);
+}
+
+/* Stage 3G & 3H: Lightweight CSS Micro-Animations & Shimmer (strictly guarded by prefers-reduced-motion) */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes voyexaFadeSlideUp {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes voyexaBackdropFade {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes voyexaModalScaleIn {
+    from {
+      opacity: 0;
+      transform: scale(0.95) translateY(10px);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1) translateY(0);
+    }
+  }
+
+  @keyframes voyexaDrawerSpringIn {
+    0% {
+      opacity: 0;
+      transform: translateX(36px) scale(0.99);
+    }
+    70% {
+      opacity: 1;
+      transform: translateX(-3px) scale(1);
+    }
+    100% {
+      opacity: 1;
+      transform: translateX(0) scale(1);
+    }
+  }
+
+  @keyframes voyexaMicroPop {
+    0% {
+      transform: scale(0.82);
+    }
+    55% {
+      transform: scale(1.2);
+    }
+    100% {
+      transform: scale(1);
+    }
+  }
+
+  @keyframes voyexaCheckDraw {
+    from {
+      stroke-dashoffset: 24;
+      opacity: 0.4;
+    }
+    to {
+      stroke-dashoffset: 0;
+      opacity: 1;
+    }
+  }
+
+  @keyframes voyexaShimmer {
+    0% {
+      background-position: -200% 0;
+    }
+    100% {
+      background-position: 200% 0;
+    }
+  }
+
+  .voyexa-skeleton {
+    background-image: linear-gradient(
+      90deg,
+      rgba(148, 163, 184, 0.16) 0%,
+      rgba(0, 212, 255, 0.16) 45%,
+      rgba(226, 232, 240, 0.45) 55%,
+      rgba(148, 163, 184, 0.16) 100%
+    );
+    background-size: 220% 100%;
+    animation: voyexaShimmer 1.6s ease-in-out infinite;
+  }
+
+  .dark .voyexa-skeleton {
+    background-image: linear-gradient(
+      90deg,
+      rgba(30, 58, 99, 0.55) 0%,
+      rgba(0, 212, 255, 0.18) 48%,
+      rgba(39, 72, 120, 0.78) 58%,
+      rgba(30, 58, 99, 0.55) 100%
+    );
+    background-size: 220% 100%;
+    animation: voyexaShimmer 1.6s ease-in-out infinite;
+  }
+
+  .voyexa-skeleton-cyan {
+    background-image: linear-gradient(
+      90deg,
+      rgba(0, 212, 255, 0.12) 0%,
+      rgba(0, 212, 255, 0.34) 50%,
+      rgba(0, 212, 255, 0.12) 100%
+    );
+    background-size: 220% 100%;
+    animation: voyexaShimmer 1.5s ease-in-out infinite;
+  }
+
+  .voyexa-page-enter {
+    animation: voyexaFadeSlideUp 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .voyexa-modal-backdrop {
+    animation: voyexaBackdropFade 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .voyexa-modal-panel {
+    animation: voyexaModalScaleIn 240ms cubic-bezier(0.22, 1.08, 0.36, 1) both;
+  }
+
+  .voyexa-drawer-panel {
+    animation: voyexaDrawerSpringIn 300ms cubic-bezier(0.22, 1.12, 0.36, 1) both;
+  }
+
+  .voyexa-pop {
+    animation: voyexaMicroPop 240ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+
+  .voyexa-check-box {
+    animation: voyexaMicroPop 200ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+
+  .voyexa-check-stroke {
+    stroke-dasharray: 24;
+    stroke-dashoffset: 0;
+    animation: voyexaCheckDraw 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  @keyframes voyexaChecklistPop {
+    0% {
+      transform: scale(0.84);
+      box-shadow: 0 0 0 0 rgba(0, 212, 255, 0.35);
+    }
+    50% {
+      transform: scale(1.18);
+      box-shadow: 0 0 0 6px rgba(0, 212, 255, 0.22);
+    }
+    100% {
+      transform: scale(1);
+      box-shadow: 0 0 0 0 rgba(0, 212, 255, 0);
+    }
+  }
+
+  @keyframes voyexaChecklistRowFlash {
+    0% {
+      background-color: rgba(0, 212, 255, 0.16);
+      transform: scale(0.992);
+    }
+    55% {
+      background-color: rgba(16, 185, 129, 0.1);
+      transform: scale(1.004);
+    }
+    100% {
+      transform: scale(1);
+    }
+  }
+
+  .voyexa-checklist-box-checked {
+    animation: voyexaChecklistPop 340ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+
+  .voyexa-checklist-row-checked {
+    animation: voyexaChecklistRowFlash 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  @keyframes voyexaMemoryUnlocked {
+    0% {
+      opacity: 0;
+      transform: scale(0.94) translateY(12px);
+      box-shadow: 0 0 0 0 rgba(0, 212, 255, 0);
+    }
+    55% {
+      opacity: 1;
+      transform: scale(1.015) translateY(-2px);
+      box-shadow: 0 0 36px 2px rgba(0, 212, 255, 0.28);
+    }
+    100% {
+      opacity: 1;
+      transform: scale(1) translateY(0);
+      box-shadow: 0 14px 34px -10px rgba(11, 31, 59, 0.22);
+    }
+  }
+
+  .voyexa-memory-unlocked {
+    animation: voyexaMemoryUnlocked 560ms cubic-bezier(0.22, 1.08, 0.36, 1) both;
+  }
+
+  @keyframes voyexaCoinGlow {
+    0% {
+      transform: scale(0.92);
+      box-shadow: 0 0 0 0 rgba(0, 212, 255, 0);
+    }
+    45% {
+      transform: scale(1.06);
+      box-shadow: 0 0 28px 4px rgba(0, 212, 255, 0.36);
+    }
+    100% {
+      transform: scale(1);
+      box-shadow: 0 0 0 0 rgba(0, 212, 255, 0);
+    }
+  }
+
+  .voyexa-coin-glow {
+    animation: voyexaCoinGlow 680ms cubic-bezier(0.22, 1.08, 0.36, 1) both;
+  }
+
+  @keyframes voyexaCyanBorderGlow {
+    0%, 100% {
+      border-color: rgba(0, 212, 255, 0.34);
+      box-shadow:
+        0 10px 30px -10px rgba(11, 31, 59, 0.14),
+        0 0 0 1px rgba(0, 212, 255, 0.16),
+        0 0 18px -6px rgba(0, 212, 255, 0.24);
+    }
+    50% {
+      border-color: rgba(0, 212, 255, 0.72);
+      box-shadow:
+        0 14px 36px -10px rgba(11, 31, 59, 0.22),
+        0 0 0 1px rgba(0, 212, 255, 0.38),
+        0 0 28px -4px rgba(0, 212, 255, 0.42);
+    }
+  }
+
+  .voyexa-pro-glow {
+    animation: voyexaCyanBorderGlow 4.2s ease-in-out infinite;
+    transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 220ms ease;
+  }
+
+  .voyexa-pro-glow:hover {
+    transform: translateY(-2px);
+  }
+
+  @keyframes voyexaPulseRing {
+    0% {
+      transform: scale(0.95);
+      opacity: 0.78;
+    }
+    70% {
+      transform: scale(2.05);
+      opacity: 0;
+    }
+    100% {
+      transform: scale(2.05);
+      opacity: 0;
+    }
+  }
+
+  .voyexa-pulse-live,
+  .voyexa-pulse-sandbox {
+    position: relative;
+  }
+
+  .voyexa-pulse-live::after,
+  .voyexa-pulse-sandbox::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 9999px;
+    animation: voyexaPulseRing 2.1s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+  }
+
+  .voyexa-pulse-live::after {
+    background-color: rgba(16, 185, 129, 0.55);
+  }
+
+  .voyexa-pulse-sandbox::after {
+    background-color: rgba(245, 158, 11, 0.55);
+  }
+
+  @keyframes voyexaPingSpin {
+    from {
+      transform: rotate(0deg);
+    }
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  .voyexa-ping-spinner {
+    animation: voyexaPingSpin 0.85s linear infinite;
+  }
+
+  .voyexa-tap {
+    transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+      background-color 180ms ease,
+      border-color 180ms ease,
+      color 180ms ease,
+      box-shadow 180ms ease;
+  }
+
+  .voyexa-tap:active {
+    transform: scale(0.95);
+  }
+
+  /* Native tactile press physics across clickable interactive controls */
+  button:not(:disabled),
+  [role="button"] {
+    transition-property: transform, background-color, border-color, color, box-shadow, opacity;
+    transition-duration: 160ms;
+    transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  button:not(:disabled):active {
+    transform: scale(0.95);
+  }
+}
+
+/* Executive Staggered Entrance & Chart Motion (enabled on touch + desktop when motion is allowed) */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes voyexaExecutiveEnter {
+    0% {
+      opacity: 0;
+      transform: translateY(12px) scale(0.992);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @keyframes voyexaSparklineEnter {
+    0% {
+      opacity: 0;
+      transform: translateY(8px) scale(0.985);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @keyframes voyexaTooltipPop {
+    0% {
+      opacity: 0;
+      transform: translateY(4px) scale(0.96);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  .voyexa-exec-enter {
+    animation: voyexaExecutiveEnter 460ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .voyexa-stagger-0 {
+    animation-delay: 0ms;
+  }
+
+  .voyexa-stagger-1 {
+    animation-delay: 65ms;
+  }
+
+  .voyexa-stagger-2 {
+    animation-delay: 130ms;
+  }
+
+  .voyexa-stagger-3 {
+    animation-delay: 195ms;
+  }
+
+  .voyexa-stagger-4 {
+    animation-delay: 260ms;
+  }
+
+  .voyexa-stagger-5 {
+    animation-delay: 325ms;
+  }
+
+  .voyexa-sparkline-enter {
+    animation: voyexaSparklineEnter 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .voyexa-chart-tooltip {
+    animation: voyexaTooltipPop 140ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+}
+
+/* Stage 6D: Touch-safe Spring & Executive Hover Elevation Physics (strictly disabled on touch devices & reduced motion) */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .voyexa-spring-hover {
+    transition:
+      transform 340ms cubic-bezier(0.175, 0.885, 0.32, 1.275),
+      box-shadow 340ms cubic-bezier(0.175, 0.885, 0.32, 1.275),
+      border-color 220ms ease;
+    will-change: transform;
+  }
+
+  .voyexa-spring-hover:hover {
+    transform: translateY(-5px) scale(1.012);
+    box-shadow:
+      0 22px 44px -14px rgba(11, 31, 59, 0.24),
+      0 0 0 1px rgba(0, 212, 255, 0.32);
+  }
+
+  .dark .voyexa-spring-hover:hover {
+    box-shadow:
+      0 24px 48px -12px rgba(2, 8, 23, 0.78),
+      0 0 0 1px rgba(0, 212, 255, 0.42),
+      0 0 26px -8px rgba(0, 212, 255, 0.24);
+  }
+
+  .voyexa-exec-card-hover {
+    transition:
+      transform 280ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 280ms cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 220ms ease;
+  }
+
+  .voyexa-exec-card-hover:hover {
+    transform: translateY(-3px);
+    box-shadow:
+      0 24px 52px -18px rgba(11, 31, 59, 0.28),
+      0 0 0 1px rgba(0, 212, 255, 0.3);
+  }
+
+  .dark .voyexa-exec-card-hover:hover {
+    box-shadow:
+      0 28px 56px -16px rgba(2, 8, 23, 0.82),
+      0 0 0 1px rgba(0, 212, 255, 0.38),
+      0 0 32px -12px rgba(0, 212, 255, 0.2);
+  }
+
+  .voyexa-exec-kpi-hover {
+    transition:
+      transform 240ms cubic-bezier(0.16, 1, 0.3, 1),
+      background-color 220ms ease,
+      box-shadow 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .voyexa-exec-kpi-hover:hover {
+    transform: translateY(-2px);
+    background-color: rgba(245, 247, 250, 0.85);
+    box-shadow: 0 10px 24px -14px rgba(11, 31, 59, 0.22);
+  }
+
+  .dark .voyexa-exec-kpi-hover:hover {
+    background-color: rgba(11, 31, 59, 0.55);
+    box-shadow:
+      0 12px 26px -14px rgba(2, 8, 23, 0.72),
+      0 0 0 1px rgba(0, 212, 255, 0.2);
+  }
+
+  .voyexa-exec-row-hover {
+    transition:
+      transform 260ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 260ms cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 220ms ease,
+      background-color 220ms ease;
+  }
+
+  .voyexa-exec-row-hover:hover {
+    transform: translateY(-2px);
+    box-shadow:
+      0 14px 30px -14px rgba(11, 31, 59, 0.22),
+      0 0 0 1px rgba(2, 132, 199, 0.24);
+  }
+
+  .dark .voyexa-exec-row-hover:hover {
+    box-shadow:
+      0 16px 34px -14px rgba(2, 8, 23, 0.76),
+      0 0 0 1px rgba(0, 212, 255, 0.32);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .voyexa-page-enter,
+  .voyexa-modal-backdrop,
+  .voyexa-modal-panel,
+  .voyexa-drawer-panel,
+  .voyexa-pop,
+  .voyexa-check-box,
+  .voyexa-check-stroke,
+  .voyexa-checklist-box-checked,
+  .voyexa-checklist-row-checked,
+  .voyexa-skeleton,
+  .voyexa-skeleton-cyan,
+  .voyexa-memory-unlocked,
+  .voyexa-coin-glow,
+  .voyexa-pro-glow,
+  .voyexa-spring-hover,
+  .voyexa-exec-enter,
+  .voyexa-exec-card-hover,
+  .voyexa-exec-kpi-hover,
+  .voyexa-exec-row-hover,
+  .voyexa-pulse-live::after,
+  .voyexa-pulse-sandbox::after,
+  .voyexa-ping-spinner,
+  .voyexa-sparkline-enter,
+  .voyexa-chart-tooltip {
+    animation: none !important;
+    transform: none !important;
+  }
+
+  button:active {
+    transform: none !important;
+  }
+}
+
+/* OpenStreetMap Dark Mode Filter (applied only to tile pane so pins, routes & popups stay crisp) */
+.voyexa-map-dark.leaflet-container,
+.voyexa-map-dark .leaflet-container {
+  background: #0B1F3B;
+}
+
+.voyexa-map-dark .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(0.8) contrast(1.2);
+}
+
+.voyexa-map-dark .leaflet-control-attribution {
+  background: rgba(11, 31, 59, 0.85) !important;
+  color: #cbd5e1 !important;
+}
+
+.voyexa-map-dark .leaflet-control-attribution a {
+  color: #00D4FF !important;
+}
+
+/* Printable Trip Itinerary & PDF Export Layout */
+@media print {
+  @page {
+    size: auto;
+    margin: 12mm;
+  }
+
+  body.voyexa-printing-itinerary {
+    background: #ffffff !important;
+    color: #0B1F3B !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body.voyexa-printing-itinerary > *:not(#voyexa-print-itinerary-root) {
+    display: none !important;
+  }
+
+  body.voyexa-printing-itinerary #voyexa-print-itinerary-root {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    backdrop-filter: none !important;
+  }
+
+  body.voyexa-printing-itinerary .voyexa-print-shell {
+    max-height: none !important;
+    max-width: none !important;
+    overflow: visible !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+  }
+
+  body.voyexa-printing-itinerary .voyexa-no-print {
+    display: none !important;
+  }
+
+  body.voyexa-printing-itinerary .voyexa-print-scroll {
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+
+  body.voyexa-printing-itinerary #voyexa-print-itinerary-sheet {
+    max-width: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+
+  body.voyexa-printing-itinerary .voyexa-print-exact {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body.voyexa-printing-itinerary .voyexa-print-day,
+  body.voyexa-printing-itinerary .voyexa-print-card {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+}
+
+

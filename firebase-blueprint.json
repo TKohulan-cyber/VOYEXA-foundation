@@ -1,0 +1,1284 @@
+{
+  "entities": {
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "Private PII and unified account preferences for a VOYEXA user (strictly owner/admin only).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified account email",
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "username": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^@?[a-zA-Z0-9._-]{1,39}$"
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "homeCountry": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "dob": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Date of birth (YYYY-MM-DD), private for child-safety enforcement only"
+        },
+        "interests": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "profileVisibility": {
+          "type": "string",
+          "enum": ["Public", "Private"]
+        },
+        "activeMode": {
+          "type": "string",
+          "enum": ["audience_traveller", "business_provider", "healthcare_requester"]
+        },
+        "baseCurrency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "enum": ["en", "es", "fr", "ja", "si", "ta"]
+        },
+        "savedPlaceIds": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "followingIds": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "emergencyContacts": {
+          "type": "array",
+          "items": { "type": "object" }
+        },
+        "innerCircle": {
+          "type": "object",
+          "description": "Optional VOYEXA Inner Circle dispatch membership state (owner-private)"
+        },
+        "loyalty": {
+          "type": "object",
+          "description": "Optional cosmetic Voyexa Coin balance and Royal Frames collection (owner-private, $0.00 non-monetary)"
+        },
+        "missionPersona": {
+          "type": "string",
+          "enum": [
+            "vacationer",
+            "adventurer",
+            "digital_nomad",
+            "researcher",
+            "local_explorer",
+            "crisis_traveler"
+          ],
+          "description": "Optional selected VOYEXA travel mission persona used to personalize the Home Dashboard (owner-private)"
+        },
+        "isMinor": {
+          "type": "boolean",
+          "description": "Minor (<18) account protection flag locked automatically during Age Gate onboarding"
+        },
+        "isVerifiedAdult": {
+          "type": "boolean",
+          "description": "Strict email OTP adult verification flag (always false when isMinor is true)"
+        },
+        "familyRole": {
+          "type": "string",
+          "enum": ["self", "parent", "minor", "guardian", "loved_one"],
+          "description": "Trusted Circle account role chosen during mandatory Age Gate onboarding"
+        },
+        "parentEmailVerified": {
+          "type": "boolean",
+          "description": "Indicates adult email OTP verification status"
+        },
+        "parentVerifiedEmail": {
+          "type": "string",
+          "maxLength": 254,
+          "description": "Verified adult email address (owner-private)"
+        },
+        "linkedParentId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Single verified guardian UID linked to a minor account"
+        },
+        "linkedFamilyCode": {
+          "type": "string",
+          "pattern": "^(TRU|FAM)-[0-9]{4}$",
+          "description": "Trusted Link Code (e.g., TRU-1234)"
+        },
+        "generatedTrustedLinkCode": {
+          "type": "string",
+          "pattern": "^TRU-[0-9]{4}$",
+          "description": "Trusted Link Code generated strictly by an account with isVerifiedAdult == true and isMinor == false"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "username",
+        "dob",
+        "profileVisibility",
+        "activeMode",
+        "baseCurrency",
+        "preferredLanguage",
+        "updatedAt"
+      ]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Public non-PII discovery card for adult travellers. Never stores DOB, email, or contacts; minors are locked isPublic=false.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "username": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^@?[a-zA-Z0-9._-]{1,39}$"
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "roleLabel": {
+          "type": "string",
+          "enum": ["Traveller", "Local Guide", "Service Provider"]
+        },
+        "isMinor": {
+          "type": "boolean"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "username",
+        "bio",
+        "roleLabel",
+        "isMinor",
+        "isPublic",
+        "updatedAt"
+      ]
+    },
+    "TripRecord": {
+      "title": "TripRecord",
+      "description": "A traveller's private trip plan synchronized across devices.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "startingLocation": { "type": "string", "maxLength": 120 },
+        "destinationId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "departureDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "returnDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "travellers": { "type": "integer", "minimum": 1, "maximum": 50 },
+        "purpose": { "type": "string", "enum": ["Leisure", "Adventure", "Family", "Workation", "Solo"] },
+        "budgetTier": { "type": "string", "enum": ["Budget", "Moderate", "Luxury"] },
+        "budgetLimit": { "type": "number", "minimum": 0, "maximum": 100000000 },
+        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "interests": { "type": "array", "items": { "type": "string" } },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "name",
+        "destinationId",
+        "departureDate",
+        "returnDate",
+        "travellers",
+        "purpose",
+        "budgetTier",
+        "budgetLimit",
+        "currency",
+        "updatedAt"
+      ]
+    },
+    "ItineraryItemRecord": {
+      "title": "ItineraryItemRecord",
+      "description": "A scheduled day-by-day activity belonging to a user's trip.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tripId": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "placeId": { "type": "string", "maxLength": 100 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "itemType": { "type": "string", "enum": ["Attraction", "Meal", "Accommodation", "Transport", "Activity", "Note"] },
+        "dayNumber": { "type": "integer", "minimum": 1, "maximum": 60 },
+        "sortOrder": { "type": "integer", "minimum": 0, "maximum": 500 },
+        "startTime": { "type": "string", "maxLength": 20 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "latitude": { "type": "number", "minimum": -90, "maximum": 90 },
+        "longitude": { "type": "number", "minimum": -180, "maximum": 180 },
+        "source": { "type": "string", "enum": ["Verified", "Partner-provided", "Community", "Editorial", "AI Suggestion"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "tripId", "title", "itemType", "dayNumber", "sortOrder", "startTime", "notes", "updatedAt"]
+    },
+    "ExpenseRecord": {
+      "title": "ExpenseRecord",
+      "description": "A private multi-currency trip expense log item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tripId": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "enum": ["Accommodation", "Food & Dining", "Transport", "Activities", "Gear & Shopping", "Other"] },
+        "amountOriginal": { "type": "number", "minimum": 0, "maximum": 100000000 },
+        "currencyOriginal": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "amountConverted": { "type": "number", "minimum": 0, "maximum": 100000000 },
+        "currencyBase": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "fxRateUsed": { "type": "number", "minimum": 0 },
+        "fxTimestamp": { "type": "string", "maxLength": 80 },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "tripId",
+        "title",
+        "category",
+        "amountOriginal",
+        "currencyOriginal",
+        "amountConverted",
+        "currencyBase",
+        "fxRateUsed",
+        "fxTimestamp",
+        "date",
+        "updatedAt"
+      ]
+    },
+    "JournalEntryRecord": {
+      "title": "JournalEntryRecord",
+      "description": "A private timestamped travel journal diary entry synchronized across devices (EXIF/GPS-stripped photos remain locally cached in IndexedDB; Research Mode notes are encrypted client-side with Web Crypto AES-GCM-256 before cloud sync).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tripId": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 5000 },
+        "entryDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "locationNote": { "type": "string", "maxLength": 160 },
+        "mood": { "type": "string", "enum": ["Inspired", "Relaxed", "Adventurous", "Grateful", "Reflective"] },
+        "photoCount": { "type": "integer", "minimum": 0, "maximum": 6 },
+        "isResearchNote": { "type": "boolean" },
+        "researchEncrypted": { "type": "boolean" },
+        "saltBase64": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "ivBase64": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "ciphertextBase64": { "type": "string", "minLength": 1, "maxLength": 16000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "tripId",
+        "title",
+        "body",
+        "entryDate",
+        "photoCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TimeCapsuleRecord": {
+      "title": "TimeCapsuleRecord",
+      "description": "Owner-private Travel Time Capsule encrypted client-side with Web Crypto AES-GCM-256 (zero plaintext stored in Firestore).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tripId": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "unlockDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "saltBase64": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "ivBase64": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "ciphertextBase64": { "type": "string", "minLength": 1, "maxLength": 12000 },
+        "encrypted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "tripId",
+        "title",
+        "unlockDate",
+        "saltBase64",
+        "ivBase64",
+        "ciphertextBase64",
+        "encrypted",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AppointmentRequestRecord": {
+      "title": "AppointmentRequestRecord",
+      "description": "Non-EHR administrative healthcare appointment request strictly enforcing $0.00 VOYEXA patient platform fee.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "providerId": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "providerName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "requesterName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "contactPhone": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "preferredDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "preferredTime": { "type": "string", "enum": ["Morning", "Afternoon", "Evening"] },
+        "visitType": { "type": "string", "enum": ["General Consultation", "Follow-up", "Travel Vaccination", "Administrative Inquiry"] },
+        "status": { "type": "string", "enum": ["Requested", "Confirmed by provider", "Declined", "Cancelled"] },
+        "statusNote": { "type": "string", "maxLength": 300 },
+        "reviewedAt": { "type": "string", "maxLength": 40 },
+        "feeUsd": { "type": "integer", "minimum": 0, "maximum": 0 },
+        "requestedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "providerId",
+        "providerName",
+        "requesterName",
+        "contactPhone",
+        "preferredDate",
+        "preferredTime",
+        "visitType",
+        "status",
+        "feeUsd",
+        "requestedAt",
+        "updatedAt"
+      ]
+    },
+    "CommunityPostRecord": {
+      "title": "CommunityPostRecord",
+      "description": "A free traveller community story synced across signed-in users (lightweight text metadata; photos stay sanitized locally).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorHandle": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "authorLocation": { "type": "string", "maxLength": 100 },
+        "caption": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "destinationId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "placeId": { "type": "string", "maxLength": 100 },
+        "isHiddenGem": { "type": "boolean" },
+        "likes": { "type": "integer", "minimum": 0, "maximum": 10000000 },
+        "reported": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "authorId",
+        "authorName",
+        "authorHandle",
+        "authorLocation",
+        "caption",
+        "destinationId",
+        "isHiddenGem",
+        "likes",
+        "reported",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PostCommentRecord": {
+      "title": "PostCommentRecord",
+      "description": "A community reply on a traveller story.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "postId": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorHandle": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "postId", "authorId", "authorName", "authorHandle", "text", "createdAt"]
+    },
+    "BusinessListingRecord": {
+      "title": "BusinessListingRecord",
+      "description": "A submitted tourism/hospitality provider listing. Must start Pending review; only admins can publish.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "destinationId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["Attraction", "Hidden Gem", "Hotel", "Restaurant", "Food Delivery", "Gear Rental", "Transport", "Local Guide"] },
+        "description": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "address": { "type": "string", "maxLength": 200 },
+        "latitude": { "type": "number", "minimum": -90, "maximum": 90 },
+        "longitude": { "type": "number", "minimum": -180, "maximum": 180 },
+        "website": { "type": "string", "maxLength": 300 },
+        "openingHours": { "type": "string", "maxLength": 100 },
+        "infoSource": { "type": "string", "enum": ["Partner-provided", "Verified", "Editorial"] },
+        "listingStatus": { "type": "string", "enum": ["Pending review", "Published", "Rejected"] },
+        "reviewNote": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "destinationId",
+        "name",
+        "category",
+        "description",
+        "address",
+        "latitude",
+        "longitude",
+        "website",
+        "openingHours",
+        "infoSource",
+        "listingStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "HealthcareProviderRecord": {
+      "title": "HealthcareProviderRecord",
+      "description": "Independently verified healthcare provider entry (admin-managed only, independent of payment).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "providerType": { "type": "string", "enum": ["Hospital", "Clinic", "Pharmacy", "Urgent Care"] },
+        "destinationId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "address": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 80 },
+        "website": { "type": "string", "maxLength": 300 },
+        "specialties": { "type": "array", "items": { "type": "string" } },
+        "latitude": { "type": "number", "minimum": -90, "maximum": 90 },
+        "longitude": { "type": "number", "minimum": -180, "maximum": 180 },
+        "verificationStatus": { "type": "string", "enum": ["Verified", "Unverified"] },
+        "verificationAuthority": { "type": "string", "maxLength": 160 },
+        "verificationNotes": { "type": "string", "maxLength": 500 },
+        "verifiedAt": { "type": "string", "maxLength": 40 },
+        "acceptsRequests": { "type": "boolean" },
+        "isSandboxEntry": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "name",
+        "providerType",
+        "destinationId",
+        "address",
+        "phone",
+        "website",
+        "specialties",
+        "latitude",
+        "longitude",
+        "verificationStatus",
+        "acceptsRequests",
+        "updatedAt"
+      ]
+    },
+    "ModerationAuditRecord": {
+      "title": "ModerationAuditRecord",
+      "description": "Append-only governance, moderation, and child-safety enforcement audit record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "category": { "type": "string", "enum": ["business_review", "community_moderation", "child_safety", "healthcare_verification"] },
+        "action": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "targetLabel": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorUid", "category", "action", "targetLabel", "createdAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized VOYEXA governance administrator registry.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedAt"]
+    },
+    "MessageRoomRecord": {
+      "title": "MessageRoomRecord",
+      "description": "Participant-private encrypted messaging room enforcing non-mixed adult/minor child-safety separation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "roomType": { "type": "string", "enum": ["group", "direct", "provider"] },
+        "creatorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "participantUids": { "type": "array", "items": { "type": "string" } },
+        "participantNames": { "type": "array", "items": { "type": "string" } },
+        "containsMinor": { "type": "boolean" },
+        "containsAdult": { "type": "boolean" },
+        "tripId": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "name",
+        "roomType",
+        "creatorUid",
+        "participantUids",
+        "participantNames",
+        "containsMinor",
+        "containsAdult",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EncryptedMessageRecord": {
+      "title": "EncryptedMessageRecord",
+      "description": "Client-side AES-GCM-256 encrypted message payload stored without plaintext.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "participantUids": { "type": "array", "items": { "type": "string" } },
+        "ciphertextBase64": { "type": "string", "minLength": 1, "maxLength": 8000 },
+        "ivBase64": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "saltBase64": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "encrypted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "roomId",
+        "senderId",
+        "senderName",
+        "participantUids",
+        "ciphertextBase64",
+        "ivBase64",
+        "saltBase64",
+        "encrypted",
+        "createdAt"
+      ]
+    },
+    "SharedTripRecord": {
+      "title": "SharedTripRecord",
+      "description": "Participant-private collaborative group trip with invite-code join and database-enforced adult/minor cohort separation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "startingLocation": { "type": "string", "maxLength": 120 },
+        "destinationId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "departureDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "returnDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "travellers": { "type": "integer", "minimum": 1, "maximum": 50 },
+        "purpose": { "type": "string", "enum": ["Leisure", "Adventure", "Family", "Workation", "Solo"] },
+        "budgetTier": { "type": "string", "enum": ["Budget", "Moderate", "Luxury"] },
+        "budgetLimit": { "type": "number", "minimum": 0, "maximum": 100000000 },
+        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "interests": { "type": "array", "items": { "type": "string" } },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "memberUids": { "type": "array", "items": { "type": "string" } },
+        "memberNames": { "type": "array", "items": { "type": "string" } },
+        "inviteCode": { "type": "string", "minLength": 6, "maxLength": 24, "pattern": "^[A-Z0-9-]+$" },
+        "inviteEnabled": { "type": "boolean" },
+        "lastJoinedInviteCode": { "type": "string", "maxLength": 24 },
+        "lastAddedMemberUid": { "type": "string", "maxLength": 128 },
+        "containsMinor": { "type": "boolean" },
+        "containsAdult": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "ownerName",
+        "name",
+        "destinationId",
+        "departureDate",
+        "returnDate",
+        "travellers",
+        "purpose",
+        "budgetTier",
+        "budgetLimit",
+        "currency",
+        "memberUids",
+        "memberNames",
+        "inviteCode",
+        "inviteEnabled",
+        "containsMinor",
+        "containsAdult",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TripInviteRecord": {
+      "title": "TripInviteRecord",
+      "description": "Non-listable lookup record mapping a high-entropy secret invite code to a shared trip (zero PII).",
+      "type": "object",
+      "properties": {
+        "inviteCode": { "type": "string", "minLength": 6, "maxLength": 24, "pattern": "^[A-Z0-9-]+$" },
+        "tripId": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "tripName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "destinationId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "containsMinor": { "type": "boolean" },
+        "containsAdult": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "inviteCode",
+        "tripId",
+        "tripName",
+        "destinationId",
+        "ownerId",
+        "ownerName",
+        "containsMinor",
+        "containsAdult",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SharedItineraryItemRecord": {
+      "title": "SharedItineraryItemRecord",
+      "description": "Real-time co-edited itinerary stop belonging to a shared group trip.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "tripId": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "addedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "addedByName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "memberUids": { "type": "array", "items": { "type": "string" } },
+        "placeId": { "type": "string", "maxLength": 100 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "itemType": { "type": "string", "enum": ["Attraction", "Meal", "Accommodation", "Transport", "Activity", "Note"] },
+        "dayNumber": { "type": "integer", "minimum": 1, "maximum": 60 },
+        "sortOrder": { "type": "integer", "minimum": 0, "maximum": 500 },
+        "startTime": { "type": "string", "maxLength": 20 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "latitude": { "type": "number", "minimum": -90, "maximum": 90 },
+        "longitude": { "type": "number", "minimum": -180, "maximum": 180 },
+        "source": { "type": "string", "enum": ["Verified", "Partner-provided", "Community", "Editorial", "AI Suggestion"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "tripId",
+        "addedByUid",
+        "addedByName",
+        "memberUids",
+        "title",
+        "itemType",
+        "dayNumber",
+        "sortOrder",
+        "startTime",
+        "notes",
+        "updatedAt"
+      ]
+    },
+    "SharedExpenseRecord": {
+      "title": "SharedExpenseRecord",
+      "description": "Real-time shared group trip multi-currency expense with payer attribution.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "tripId": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "paidByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "paidByName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "memberUids": { "type": "array", "items": { "type": "string" } },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "enum": ["Accommodation", "Food & Dining", "Transport", "Activities", "Gear & Shopping", "Other"] },
+        "amountOriginal": { "type": "number", "minimum": 0, "maximum": 100000000 },
+        "currencyOriginal": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "amountConverted": { "type": "number", "minimum": 0, "maximum": 100000000 },
+        "currencyBase": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "fxRateUsed": { "type": "number", "minimum": 0 },
+        "fxTimestamp": { "type": "string", "maxLength": 80 },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "tripId",
+        "paidByUid",
+        "paidByName",
+        "memberUids",
+        "title",
+        "category",
+        "amountOriginal",
+        "currencyOriginal",
+        "amountConverted",
+        "currencyBase",
+        "fxRateUsed",
+        "fxTimestamp",
+        "date",
+        "updatedAt"
+      ]
+    },
+    "SharedProposedStopRecord": {
+      "title": "SharedProposedStopRecord",
+      "description": "Group-proposed travel stop with member upvote/downvote tallies inside a shared group trip.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "tripId": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "proposedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "proposedByName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "memberUids": { "type": "array", "items": { "type": "string" } },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "enum": ["Attraction", "Meal", "Accommodation", "Transport", "Activity", "Hidden Gem"] },
+        "dayNumber": { "type": "integer", "minimum": 1, "maximum": 60 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "upvoterUids": { "type": "array", "items": { "type": "string" } },
+        "downvoterUids": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "tripId",
+        "proposedByUid",
+        "proposedByName",
+        "memberUids",
+        "title",
+        "category",
+        "dayNumber",
+        "notes",
+        "upvoterUids",
+        "downvoterUids",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PreDepartureTaskRecord": {
+      "title": "PreDepartureTaskRecord",
+      "description": "An owner-private Smart Pre-Departure Checklist item synchronized across devices.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tripId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "completed": { "type": "boolean" },
+        "isDefault": { "type": "boolean" },
+        "sortOrder": { "type": "integer", "minimum": 0, "maximum": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "tripId",
+        "title",
+        "completed",
+        "isDefault",
+        "sortOrder",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CurrencyRateAlertRecord": {
+      "title": "CurrencyRateAlertRecord",
+      "description": "An owner-private Smart Currency Rate Alert synchronized across devices.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fromCurrency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "toCurrency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "targetRate": { "type": "number", "minimum": 0.000001, "maximum": 100000000 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "fromCurrency",
+        "toCurrency",
+        "targetRate",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SafetyCheckInRecord": {
+      "title": "SafetyCheckInRecord",
+      "description": "An owner-private Safety Check-In history entry storing timestamp and destination label only (strictly zero GPS coordinates).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "destinationLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "checkedInAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "destinationLabel",
+        "checkedInAt",
+        "createdAt"
+      ]
+    },
+    "BookingRequestRecord": {
+      "title": "BookingRequestRecord",
+      "description": "Stage 6A commercial partner booking simulation record (owner-private reads, admin-only writes until DEC-17 approval; strictly $0.00 charged).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tripId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "placeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "placeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "placeCategory": {
+          "type": "string",
+          "enum": ["Hotel", "Restaurant", "Local Guide", "Transport", "Flight", "Train", "Theatre", "Food Delivery", "Gear Rental"]
+        },
+        "partnerName": {
+          "type": "string",
+          "enum": ["Booking.com", "Viator", "Uber Eats", "Expedia", "OpenTable"]
+        },
+        "requestedDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "partySize": { "type": "integer", "minimum": 1, "maximum": 20 },
+        "specialNotes": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["Simulated", "Pending DEC-17", "Cancelled"] },
+        "commissionPercent": { "type": "integer", "minimum": 0, "maximum": 0 },
+        "chargedUsd": { "type": "integer", "minimum": 0, "maximum": 0 },
+        "isSandboxSimulation": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "tripId",
+        "placeId",
+        "placeName",
+        "placeCategory",
+        "partnerName",
+        "requestedDate",
+        "partySize",
+        "status",
+        "commissionPercent",
+        "chargedUsd",
+        "isSandboxSimulation",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SubscriptionRecord": {
+      "title": "SubscriptionRecord",
+      "description": "Stage 6A VOYEXA Pro or Partner SaaS simulated subscription record (owner-private reads, admin-only writes until DEC-17 approval).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tier": {
+          "type": "string",
+          "enum": ["free", "pro", "partner_starter", "partner_growth", "partner_enterprise"]
+        },
+        "status": { "type": "string", "enum": ["simulated", "inactive"] },
+        "monthlyPriceUsd": { "type": "integer", "minimum": 0, "maximum": 129 },
+        "chargedUsd": { "type": "integer", "minimum": 0, "maximum": 0 },
+        "dec17Approved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "tier",
+        "status",
+        "monthlyPriceUsd",
+        "chargedUsd",
+        "dec17Approved",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PlayStoreRatingRecord": {
+      "title": "PlayStoreRatingRecord",
+      "description": "Google Play Store app ratings reflected into the free VOYEXA Traveller Community (with honest verification source labels and zero PII).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorHandle": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "starRating": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "comment": { "type": "string", "minLength": 5, "maxLength": 800 },
+        "appVersion": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "deviceLabel": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "playStoreReviewId": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "verificationSource": {
+          "type": "string",
+          "enum": ["Play Store Community Share", "Sandbox Play Webhook", "Verified Google Play API"]
+        },
+        "helpfulCount": { "type": "integer", "minimum": 0 },
+        "sharedToFeed": { "type": "boolean" },
+        "reported": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "authorId",
+        "authorName",
+        "authorHandle",
+        "starRating",
+        "title",
+        "comment",
+        "appVersion",
+        "deviceLabel",
+        "playStoreReviewId",
+        "verificationSource",
+        "helpfulCount",
+        "sharedToFeed",
+        "reported",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FamilyLinkRecord": {
+      "title": "FamilyLinkRecord",
+      "description": "Single-parent Family Circle link keyed strictly by minorId so a minor can only link to one verified parent.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "minorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "minorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "parentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "parentName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "linkCode": { "type": "string", "pattern": "^(TRU|FAM)-[0-9]{4}$" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "minorId",
+        "minorName",
+        "parentId",
+        "parentName",
+        "linkCode",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TrustedLinkRecord": {
+      "title": "TrustedLinkRecord",
+      "description": "Mutual-consent Trusted Circle link between two users. Becomes active ONLY when receiver explicitly updates status to 'accepted' with both senderConsented and receiverConsented true.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "receiverId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "receiverName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "linkCode": { "type": "string", "pattern": "^(TRU|FAM)-[0-9]{4}$" },
+        "relationshipLabel": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined"] },
+        "senderConsented": { "type": "boolean" },
+        "receiverConsented": { "type": "boolean" },
+        "senderIsMinor": { "type": "boolean" },
+        "receiverIsMinor": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "senderId",
+        "senderName",
+        "receiverId",
+        "receiverName",
+        "linkCode",
+        "relationshipLabel",
+        "status",
+        "senderConsented",
+        "receiverConsented",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FamilySafeCheckInRecord": {
+      "title": "FamilySafeCheckInRecord",
+      "description": "Zero-GPS dual-role Safe Arrival Check-In record storing ONLY destination label (e.g., Hotel) and timestamp (strictly zero continuous GPS tracking).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "familyLinkId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "trustedLinkId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "minorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "minorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "parentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "recipientName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "destinationName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "preset": {
+          "type": "string",
+          "enum": ["Hotel", "School", "Tuition", "Sports Practice", "Friend's House", "Custom"]
+        },
+        "checkedInAt": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "familyLinkId",
+        "minorId",
+        "minorName",
+        "parentId",
+        "destinationName",
+        "preset",
+        "checkedInAt",
+        "createdAt"
+      ]
+    },
+    "FamilyRoomRecord": {
+      "title": "FamilyRoomRecord",
+      "description": "Dedicated verified family-only messaging room connecting a verified parent and their linked minor without weakening the global adult-to-minor messaging block.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "parentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "parentName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "minorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "minorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "linkCode": { "type": "string", "pattern": "^FAM-[0-9]{4}$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "parentId",
+        "parentName",
+        "minorId",
+        "minorName",
+        "linkCode",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FamilyChatMessageRecord": {
+      "title": "FamilyChatMessageRecord",
+      "description": "Message exchanged exclusively between a verified parent and their linked minor inside a familyRoom.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "parentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "minorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "senderRole": { "type": "string", "enum": ["parent", "minor"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "roomId",
+        "parentId",
+        "minorId",
+        "senderId",
+        "senderName",
+        "senderRole",
+        "text",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "Private PII and unified account settings owned strictly by userId."
+    },
+    "/publicProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Non-PII public discovery profile (minors strictly locked isPublic=false)."
+    },
+    "/users/{userId}/trips/{tripId}": {
+      "schema": { "$ref": "#/entities/TripRecord" },
+      "description": "Private cross-device trips owned by userId."
+    },
+    "/users/{userId}/itineraryItems/{itemId}": {
+      "schema": { "$ref": "#/entities/ItineraryItemRecord" },
+      "description": "Private itinerary items owned by userId."
+    },
+    "/users/{userId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/ExpenseRecord" },
+      "description": "Private trip expenses owned by userId."
+    },
+    "/users/{userId}/journalEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/JournalEntryRecord" },
+      "description": "Private timestamped travel journal diary entries owned by userId."
+    },
+    "/users/{userId}/timeCapsules/{capsuleId}": {
+      "schema": { "$ref": "#/entities/TimeCapsuleRecord" },
+      "description": "Owner-private AES-GCM-256 encrypted Travel Time Capsules sealed until unlockDate (zero plaintext)."
+    },
+    "/users/{userId}/preDepartureTasks/{taskId}": {
+      "schema": { "$ref": "#/entities/PreDepartureTaskRecord" },
+      "description": "Owner-private Smart Pre-Departure Checklist items synced per trip."
+    },
+    "/users/{userId}/currencyAlerts/{alertId}": {
+      "schema": { "$ref": "#/entities/CurrencyRateAlertRecord" },
+      "description": "Owner-private Smart Currency Rate Alerts synced across devices."
+    },
+    "/users/{userId}/safetyCheckIns/{checkInId}": {
+      "schema": { "$ref": "#/entities/SafetyCheckInRecord" },
+      "description": "Owner-private Safety Check-In history entries (timestamp and destination only; strictly zero GPS coordinates)."
+    },
+    "/users/{userId}/appointmentRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/AppointmentRequestRecord" },
+      "description": "Private $0.00 non-EHR healthcare administrative requests owned by userId."
+    },
+    "/communityPosts/{postId}": {
+      "schema": { "$ref": "#/entities/CommunityPostRecord" },
+      "description": "Free VOYEXA traveller community feed posts."
+    },
+    "/communityPosts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/PostCommentRecord" },
+      "description": "Comments attached to community posts."
+    },
+    "/businessListings/{listingId}": {
+      "schema": { "$ref": "#/entities/BusinessListingRecord" },
+      "description": "Provider-submitted business listings (start Pending review; admin-published)."
+    },
+    "/healthcareProviders/{providerId}": {
+      "schema": { "$ref": "#/entities/HealthcareProviderRecord" },
+      "description": "Admin-verified non-EHR healthcare directory."
+    },
+    "/moderationAudit/{entryId}": {
+      "schema": { "$ref": "#/entities/ModerationAuditRecord" },
+      "description": "Immutable governance and child-safety audit log."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "RBAC admin registry."
+    },
+    "/messageRooms/{roomId}": {
+      "schema": { "$ref": "#/entities/MessageRoomRecord" },
+      "description": "Participant-only encrypted messaging rooms with database-layer adult/minor separation."
+    },
+    "/messageRooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/EncryptedMessageRecord" },
+      "description": "AES-GCM-256 encrypted messages inside participant-private rooms."
+    },
+    "/sharedTrips/{tripId}": {
+      "schema": { "$ref": "#/entities/SharedTripRecord" },
+      "description": "Participant-private collaborative group trips with minor-safe cohort enforcement."
+    },
+    "/sharedTrips/{tripId}/itineraryItems/{itemId}": {
+      "schema": { "$ref": "#/entities/SharedItineraryItemRecord" },
+      "description": "Real-time co-edited itinerary stops inside a shared group trip."
+    },
+    "/sharedTrips/{tripId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/SharedExpenseRecord" },
+      "description": "Real-time shared multi-currency group trip expenses."
+    },
+    "/sharedTrips/{tripId}/proposedStops/{stopId}": {
+      "schema": { "$ref": "#/entities/SharedProposedStopRecord" },
+      "description": "Real-time group-proposed itinerary stops with member voting inside a shared group trip."
+    },
+    "/tripInvites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/TripInviteRecord" },
+      "description": "Non-listable secret invite code lookup records for joining shared group trips."
+    },
+    "/appointmentRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/AppointmentRequestRecord" },
+      "description": "Owner-private & admin-reviewable $0.00 non-EHR healthcare administrative appointment requests."
+    },
+    "/bookingRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/BookingRequestRecord" },
+      "description": "Stage 6A commercial partner booking requests (owner-private reads, admin-only writes until DEC-17 approval)."
+    },
+    "/subscriptions/{subscriptionId}": {
+      "schema": { "$ref": "#/entities/SubscriptionRecord" },
+      "description": "Stage 6A VOYEXA Pro & Partner SaaS subscriptions (owner-private reads, admin-only writes until DEC-17 approval)."
+    },
+    "/playStoreRatings/{ratingId}": {
+      "schema": { "$ref": "#/entities/PlayStoreRatingRecord" },
+      "description": "Free VOYEXA community-reflected Google Play Store app ratings and reviews."
+    },
+    "/familyLinks/{minorId}": {
+      "schema": { "$ref": "#/entities/FamilyLinkRecord" },
+      "description": "Single-guardian minor link keyed by minorId (a minor can only link to one verified guardian)."
+    },
+    "/trustedLinks/{linkId}": {
+      "schema": { "$ref": "#/entities/TrustedLinkRecord" },
+      "description": "Mutual-consent Trusted Circle links requiring status == 'accepted' with both senderId and receiverId consenting."
+    },
+    "/safeCheckIns/{checkInId}": {
+      "schema": { "$ref": "#/entities/FamilySafeCheckInRecord" },
+      "description": "Zero-GPS dual-role Safe Arrival Check-Ins storing only location label (e.g., Hotel) and timestamp for mutually accepted Trusted Circle links."
+    },
+    "/familyRooms/{roomId}": {
+      "schema": { "$ref": "#/entities/FamilyRoomRecord" },
+      "description": "Verified parent-to-linked-minor messaging rooms isolated from global adult-to-minor messaging."
+    },
+    "/familyRooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/FamilyChatMessageRecord" },
+      "description": "Messages inside a verified familyRoom between a linked parent and minor."
+    }
+  }
+}

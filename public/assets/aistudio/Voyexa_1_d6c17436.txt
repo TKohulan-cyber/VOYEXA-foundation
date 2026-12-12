@@ -1,0 +1,1708 @@
+Worked for 46s
+
+🌍 VOYEXA — One World. One Platform. Endless Possibilities.
+
+THE COMPLETE GLOBAL PRODUCT VISION & MASTER PROJECT DESCRIPTION
+
+VOYEXA
+
+Your world. Your journey. Your experiences. All connected.
+
+VOYEXA is not intended to be just another travel application, social media platform, booking website, or map application.
+
+It is an ambitious, globally connected Travel, Lifestyle, Discovery, Social Networking, AI and Services Super-App designed to bring together the digital services people need before travelling, while travelling, and after returning home.
+
+Imagine opening one application and being able to:
+
+• Discover beautiful destinations anywhere in the world.
+
+• Explore real experiences shared by other travellers.
+
+• Find hotels, restaurants, attractions and activities.
+
+• Plan complete journeys with an intelligent AI assistant.
+
+• Find flights, taxis, accommodation and other travel services.
+
+• Connect with people and communities around the world.
+
+• Explore an interactive global map.
+
+• Find hospitals and healthcare providers.
+
+• Discover useful local services and public information.
+
+• Share your own experiences, photographs, videos and travel stories.
+
+All through one account, one connected platform and one consistent experience.
+
+That is the central vision of VOYEXA.
+
+
+
+
+1. The fundamental vision
+
+Most digital services operate independently.
+
+Someone planning a holiday might need separate applications for:
+
+• Flight discovery and booking.
+
+• Hotel reservations.
+
+• Restaurant discovery.
+
+• Taxi transportation.
+
+• Maps and navigation.
+
+• Travel planning.
+
+• Shopping.
+
+• Entertainment.
+
+• Social networking.
+
+• Local information.
+
+VOYEXA aims to connect these experiences into one ecosystem.
+
+The central philosophy is:
+
+One account. One intelligent platform. Multiple connected experiences. Global accessibility.
+
+VOYEXA should serve different kinds of people, not only experienced travellers.
+
+For example:
+
+Person A — Someone who has never travelled
+
+They can create an account, discover destinations, watch other people's travel experiences, follow travellers, save interesting places and learn about the world.
+
+Person B — Someone planning a journey
+
+They can explore destinations, compare accommodation, discover restaurants, plan itineraries and find suitable transportation.
+
+Person C — Someone currently travelling
+
+They can navigate destinations, discover nearby attractions, share live experiences with appropriate privacy controls, find local services and manage their journey.
+
+Person D — Someone who has returned home
+
+They can publish travel stories, share photographs, review experiences, maintain memories and inspire other travellers.
+
+Person E — A local business
+
+A hotel, restaurant, tour operator or other eligible provider can have a business presence, manage its information and participate in supported commercial services.
+
+Person F — Someone looking for healthcare information
+
+They can discover healthcare facilities, find verified provider information and submit administrative appointment requests without patient platform charges.
+
+The platform should accommodate these experiences without requiring people to create multiple unrelated accounts.
+
+2. The unified account and profile ecosystem
+
+One of VOYEXA's most important architectural ideas is its unified identity.
+
+A user should have one account but access different profile and service experiences according to their permissions.
+
+
+The planned profile experiences include:
+
+
+Profile experience
+Purpose
+
+Personal / Traveller
+Discover, travel, follow, share and interact
+
+Business / Provider
+Manage eligible business information and services
+
+Healthcare administrative requester
+Find providers and manage administrative appointment requests
+
+
+
+These are different experiences, not separate identities.
+
+The architecture must enforce role-based permissions, data isolation, account security and appropriate privacy boundaries.
+
+A person must not gain privileged business or healthcare access merely by switching a screen or changing a profile setting.
+
+3. The main VOYEXA navigation system
+
+VOYEXA should have a clear, premium, intuitive navigation system.
+
+The proposed main navigation:
+
+VOYEXA
+
+Concept navigation
+
+Home
+
+Explore
+
+Global Map
+
+My Trips
+
+Community
+
+Profile
+
+Illustrative navigation proposal, not an existing implemented application screen.
+
+The Global Interactive Map must have its own main navigation entry. It must not be hidden inside Explore.
+
+The AI assistant should also be accessible throughout the application, without making navigation unnecessarily complicated.
+
+4. The Explore ecosystem
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Explore is the discovery engine of VOYEXA.
+
+It should inspire people to discover places even when they have no travel plans.
+
+Explore categories
+
+• Countries and regions.
+
+• Cities and towns.
+
+• Beaches and islands.
+
+• Mountains and nature.
+
+• Historical places.
+
+• Cultural destinations.
+
+• Religious and heritage attractions.
+
+• Restaurants and cafés.
+
+• Hotels and resorts.
+
+• Shopping destinations.
+
+• Entertainment and nightlife.
+
+• Adventure and outdoor activities.
+
+• Family-friendly destinations.
+
+• Hidden gems and local experiences.
+
+• Trending destinations.
+
+• Events and festivals.
+
+Explore should be adaptive
+
+The homepage should intelligently combine different discovery experiences.
+
+For example:
+
+• Trending destinations.
+
+• Popular places near the selected location.
+
+• Recommended experiences.
+
+• Recently shared traveller stories.
+
+• Seasonal destination inspiration.
+
+• Saved places.
+
+• Categories based on interests.
+
+• AI-generated destination suggestions.
+
+The platform should allow browsing other countries without requiring the user to physically be there.
+
+Importantly, recommendations must distinguish between verified information, partner-provided information, user-generated content and AI-generated suggestions.
+
+5. Global Interactive Map
+
+Core non-negotiable feature
+
+
+The Global Interactive Map is one of VOYEXA's signature features.
+
+It deserves its own primary navigation button.
+
+It should eventually become a connected visual representation of the world's travel and lifestyle information.
+
+Map capabilities
+
+Destination discovery
+
+• Countries.
+
+• Cities.
+
+• Regions.
+
+• Tourist attractions.
+
+• Beaches.
+
+• Mountains.
+
+• Historical landmarks.
+
+Travel services
+
+• Hotels.
+
+• Restaurants.
+
+• Cafés.
+
+• Shopping centres.
+
+• Transportation services.
+
+• Entertainment venues.
+
+• Activities and tours.
+
+Traveller community
+
+• Public traveller posts associated with places.
+
+• Publicly shared travel experiences.
+
+• Destination stories.
+
+• Community recommendations.
+
+Personal travel
+
+• Saved places.
+
+• Planned destinations.
+
+• Trip routes.
+
+• Itinerary locations.
+
+• Personal travel history, with appropriate permissions.
+
+Public information
+
+• Officially verified emergency information.
+
+• Public healthcare facility directories.
+
+• Relevant local government services.
+
+Intelligent map interaction
+
+A user should be able to select a country, zoom into a city, discover places, open individual location details, save places and incorporate them into an itinerary.
+
+The map should connect naturally with search, Explore and My Trips.
+
+Privacy is essential: precise minor GPS information must never appear in public profile or post responses.
+
+6. Intelligent AI Agent — VOYEXA AI
+
+
+VOYEXA should have an intelligent AI assistant that feels like a personal travel and lifestyle companion.
+
+The ambition is to create a conversational assistant with capabilities similar to ChatGPT, but integrated into VOYEXA's services and information.
+
+What should VOYEXA AI do?
+
+Travel planning
+
+A user might ask:
+
+"I want to explore Sri Lanka for seven days. I love beaches, mountains, culture and beautiful scenery."
+
+The assistant should understand the request and help develop an itinerary.
+
+Destination discovery
+
+"Find beautiful destinations suitable for a family holiday."
+
+Travel assistance
+
+"What can I explore near my hotel?"
+
+Itinerary management
+
+"Can you reorganize tomorrow's activities based on the locations and available opening hours?"
+
+Information assistance
+
+"Explain the local transportation options in this city."
+
+Multilingual communication
+
+The assistant should understand users communicating in their preferred languages and provide appropriate responses.
+
+Platform assistance
+
+"How do I book a hotel through VOYEXA?"
+
+It should guide the user through the relevant application experience.
+
+AI capabilities to develop
+
+
+Capability
+Intended functionality
+
+Conversational AI
+Natural-language assistance
+
+AI search
+Understand complex requests
+
+Recommendation engine
+Personalized discovery
+
+AI itinerary planner
+Build and adjust journeys
+
+Voice assistant
+Voice input and responses
+
+Image understanding
+Identify destinations and places from images
+
+Translation
+Multilingual assistance
+
+Context awareness
+Understand current trip and relevant preferences
+
+AI support
+24/7 automated platform assistance
+
+
+
+Important AI architecture
+
+The AI must not invent information.
+
+It should distinguish:
+
+• Verified information.
+
+• Live provider information.
+
+• Historical information.
+
+• User-generated information.
+
+• AI-generated recommendations.
+
+For example, it must never claim that a hotel room is available unless a connected booking provider confirms availability.
+
+The AI provider itself remains an architectural decision, not an approved vendor.
+
+7. Universal intelligent search
+
+
+VOYEXA search should go beyond ordinary keyword search.
+
+The intended search system combines:
+
+• Text search.
+
+• AI-powered natural-language search.
+
+• Voice search.
+
+• Image-based search.
+
+• Multilingual search.
+
+• Advanced filters.
+
+• Map-connected search results.
+
+Example
+
+A user enters:
+
+"Find a peaceful beachfront hotel in Bali with a swimming pool and family-friendly facilities."
+
+The system should understand the important requirements, identify relevant properties and present available information.
+
+The search experience should support different categories:
+
+• Destinations.
+
+• Hotels.
+
+• Flights.
+
+• Restaurants.
+
+• Transportation.
+
+• Activities.
+
+• Shopping.
+
+• Healthcare providers.
+
+• Events.
+
+• Local services.
+
+Search results should use a hybrid layout: informative cards, list views, filters and map integration.
+
+8. My Trips — Complete journey management
+
+
+
+
+
+
+
+
+
+
+My Trips is the personal journey management centre.
+
+A user should be able to create a trip and organize the entire journey.
+
+Trip creation
+
+• Trip name.
+
+• Starting location.
+
+• Destination.
+
+• Departure date.
+
+• Return date.
+
+• Number of travellers.
+
+• Travel preferences.
+
+• Budget preferences.
+
+• Travel purpose.
+
+Trip organization
+
+• Day-by-day itinerary.
+
+• Saved destinations.
+
+• Accommodation information.
+
+• Transportation details.
+
+• Restaurant selections.
+
+• Activities.
+
+• Travel notes.
+
+• Important documents, subject to secure storage design.
+
+Journey experience
+
+The user should be able to:
+
+• Add places to an itinerary.
+
+• Rearrange activities.
+
+• View locations on the map.
+
+• See route relationships.
+
+• Update trip details.
+
+• Save travel plans.
+
+• Access supported offline information.
+
+The future offline mode should allow users to access previously downloaded itineraries and saved information without an internet connection.
+
+9. Global traveller social network
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+This is a particularly important part of VOYEXA.
+
+VOYEXA is not just a platform for people who are travelling. It is also a platform for people who dream about travelling.
+
+Someone who has never left their hometown should still be able to explore the world through the experiences of others.
+
+Social features
+
+• Personal traveller profiles.
+
+• News feed.
+
+• Photo sharing.
+
+• Video sharing.
+
+• Travel stories.
+
+• Destination-based posts.
+
+• Likes and reactions.
+
+• Comments.
+
+• Following and followers.
+
+• Saved posts.
+
+• Sharing.
+
+• Traveller communities.
+
+• Travel memories.
+
+• Public and private profiles.
+
+• Reporting and moderation.
+
+Travel storytelling
+
+Imagine a traveller visiting Japan.
+
+They publish photographs of Tokyo, videos of Kyoto, information about local experiences and their thoughts about the journey.
+
+Other VOYEXA users can:
+
+• Discover those experiences.
+
+• Follow the traveller.
+
+• Ask questions.
+
+• Save interesting places.
+
+• Learn from the journey.
+
+• Plan similar experiences.
+
+This creates a continuously growing destination discovery ecosystem.
+
+Location-connected posts
+
+Posts can optionally be connected to destinations and places.
+
+However, location sharing must be controlled by the user.
+
+Exact minor GPS information must never be publicly exposed.
+
+Social networking business rule
+
+Free for users
+
+Basic traveller social networking must remain free.
+
+No subscription paywall should prevent ordinary community participation.
+
+10. Commercial travel and lifestyle services
+
+
+
+
+
+
+VOYEXA should eventually connect multiple commercial service categories.
+
+
+Category
+Planned capabilities
+
+Flights
+Flight search and booking through partners
+
+Hotels
+Accommodation discovery and reservations
+
+Resorts
+Resort discovery and booking
+
+Taxis
+Local transportation discovery and booking
+
+Car rentals
+Vehicle discovery and reservations
+
+Restaurants
+Restaurant discovery and reservations
+
+Food delivery
+Restaurant menus and ordering
+
+Shopping
+Shopping centres and merchant discovery
+
+Movies
+Cinema discovery and ticket booking
+
+Shows
+Events and entertainment tickets
+
+Clubs
+Venue discovery and eligible reservations
+
+Tours
+Tour and excursion discovery
+
+Activities
+Experiences and activities
+
+Travel packages
+Complete travel packages
+
+
+
+These services should be integrated through legitimate provider partnerships, APIs, affiliate systems or other authorized commercial arrangements.
+
+The booking experience
+
+A typical booking flow:
+
+• Discover — Find a service.
+
+• Compare — Examine available options and prices.
+
+• Select — Choose a suitable provider.
+
+• Confirm availability — Obtain actual provider confirmation.
+
+• Book — Complete the authorized booking process.
+
+• Manage — Access booking details and supported updates.
+
+• Support — Receive assistance with relevant booking issues.
+
+A critical principle: VOYEXA must never fabricate availability, prices, reservations or completed bookings.
+
+11. Healthcare discovery and administrative services
+
+
+VOYEXA includes a healthcare discovery component, but its scope must remain carefully limited.
+
+The intended service is a non-EHR healthcare discovery and administrative appointment-request platform.
+
+Features
+
+• Hospital discovery.
+
+• Clinic discovery.
+
+• Healthcare provider directories.
+
+• Facility information.
+
+• Provider verification information.
+
+• Administrative appointment requests.
+
+• Appointment request status.
+
+• Administrative notifications.
+
+• Public healthcare information.
+
+Non-negotiable healthcare rules
+
+Patient fees: $0.00
+
+• Healthcare discovery is free.
+
+• Administrative appointment requests are free.
+
+• No patient platform fee.
+
+• No patient booking fee.
+
+• No patient convenience fee.
+
+• Provider verification cannot be purchased.
+
+• Paid provider partnerships cannot influence organic clinical rankings.
+
+What VOYEXA must not become
+
+It must not become:
+
+• An Electronic Health Record system.
+
+• A clinical diagnosis platform.
+
+• A prescription platform.
+
+• A medical triage system.
+
+• A clinical consultation platform.
+
+• A medical-record repository.
+
+A requested appointment must not automatically be treated as completed care.
+
+The platform must respect healthcare privacy, consent, jurisdictional laws and clinical independence.
+
+12. Local government and public information
+
+VOYEXA should eventually provide useful public information connected to destinations.
+
+Potential categories include:
+
+• Local government offices.
+
+• Tourist information centres.
+
+• Public transportation information.
+
+• Public service directories.
+
+• Official emergency contacts.
+
+• Public healthcare facility directories.
+
+• Tourism regulations and official guidance.
+
+Public emergency information must always be free.
+
+Emergency contact information must be verified using authoritative sources. VOYEXA must never invent emergency numbers, hospital capacity or emergency-service availability.
+
+13. Business and provider ecosystem
+
+VOYEXA should not only serve travellers. It should also create a structured ecosystem for businesses.
+
+Potential provider categories include:
+
+• Hotels.
+
+• Resorts.
+
+• Restaurants.
+
+• Tour operators.
+
+• Transportation providers.
+
+• Shopping merchants.
+
+• Entertainment venues.
+
+• Activity providers.
+
+Business portal
+
+A future provider portal could offer:
+
+• Business profile management.
+
+• Business information.
+
+• Service catalogues.
+
+• Images and descriptions.
+
+• Pricing information.
+
+• Availability integrations.
+
+• Booking management.
+
+• Customer communication.
+
+• Performance reporting.
+
+• Verification status.
+
+Provider verification and commercial participation must remain separate.
+
+A business cannot purchase a verified status.
+
+14. Multilingual and global architecture
+
+
+VOYEXA is intended to be global from its architectural foundations.
+
+It should not be designed as a Sri Lanka-only application that later requires a complete rebuild to support other countries.
+
+Global requirements
+
+• Multiple countries.
+
+• Multiple regions.
+
+• Multiple currencies.
+
+• Multiple time zones.
+
+• Multiple languages.
+
+• Regional service providers.
+
+• Localized date and number formats.
+
+• Country-specific policies.
+
+• International payment integrations where supported.
+
+• Region-specific privacy and legal requirements.
+
+The language ambition is to support as many languages as technically and operationally possible.
+
+The system should be localization-ready from the beginning.
+
+Language support must not be advertised as complete until translation quality and functionality have actually been tested.
+
+Global infrastructure
+
+The architecture should eventually support:
+
+• Scalable backend services.
+
+• Geographic data handling.
+
+• Secure identity management.
+
+• Regional data requirements.
+
+• Reliable media delivery.
+
+• Monitoring and disaster recovery.
+
+• Controlled access and auditing.
+
+15. Design philosophy and user experience
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+VOYEXA should feel premium, welcoming, modern and exceptionally easy to use.
+
+Brand direction
+
+• Brand: VOYEXA.
+
+• Tagline: One World. One Platform. Endless Possibilities.
+
+• Main visual identity: sophisticated global travel technology.
+
+• Suggested primary palette: deep navy, white and electric cyan.
+
+• Typography: clean, highly readable modern typography.
+
+• Layout: responsive, consistent and uncluttered.
+
+• Interactions: smooth, predictable and accessible.
+
+User experience principles
+
+• No unnecessary complexity.
+
+• Simple navigation.
+
+• Fast and responsive screens.
+
+• Consistent design language.
+
+• Clear information hierarchy.
+
+• Accessible interfaces.
+
+• Respect for user privacy.
+
+• Clear loading and error states.
+
+• Honest information.
+
+• Mobile-first design with a full website experience.
+
+The website and mobile application should feel like two connected versions of the same VOYEXA ecosystem.
+
+16. Security, privacy and child protection
+
+Security is not an optional feature of VOYEXA. It must be a foundation of the platform.
+
+The Version 2.6.x blueprint has progressively developed detailed security and governance proposals.
+
+Account security
+
+• Secure authentication.
+
+• Protected sessions.
+
+• Appropriate access controls.
+
+• Secure password and identity handling.
+
+• Session expiry and revocation.
+
+• Protection against unauthorized access.
+
+• Audit logging.
+
+Data privacy
+
+• User-controlled privacy settings.
+
+• Protected personal information.
+
+• Appropriate consent management.
+
+• Secure data transmission.
+
+• Data retention policies.
+
+• Account deletion procedures.
+
+• Appropriate backup and recovery controls.
+
+Child protection
+
+These are fixed, non-negotiable requirements:
+
+• Adult-to-minor direct messaging must be blocked server-side.
+
+• No ordinary user opt-in bypass.
+
+• No guardian-based bypass.
+
+• Minor profiles private by default.
+
+• Precise minor GPS never exposed in public profile or post responses.
+
+• Media metadata sanitization must remove sensitive location and device metadata.
+
+• Reporting and moderation must include appropriate human safeguarding oversight.
+
+Advanced security architecture
+
+The V2.6.5 and V2.6.6 documentation also describes proposed security controls, including:
+
+• PostgreSQL Row-Level Security.
+
+• Tenant isolation.
+
+• Brokered database authorization.
+
+• External asymmetric cryptographic signing.
+
+• Public-key signature verification.
+
+• Independent two-person compliance approval.
+
+• Hardware-backed authentication concepts.
+
+• Healthcare lifecycle enforcement.
+
+• Statutory retention protection.
+
+• Append-only audit evidence.
+
+These are architectural proposals, not verified production security implementations.
+
+The V2.6.6 documentation specifically distinguishes static documentation checks from actual runtime security tests.
+
+17. Proposed technical architecture
+
+This is the proposed technical direction from the architecture work, not a declaration that every technology has been approved.
+
+VOYEXA technical ecosystem
+
+USER EXPERIENCE
+
+Web application · Android · iOS
+
+APPLICATION FRONTEND
+
+Navigation · UI · Search · Map · Profiles · Trips
+
+BACKEND API & SERVICE LAYER
+
+Authentication · Business logic · Permissions · Integrations
+
+Primary database
+
+Users · Places · Trips · Bookings
+
+AI services
+
+Search · Planning · Assistant
+
+Geospatial services
+
+Maps · Routing · Places
+
+External integrations
+
+Booking · Payments · Messaging
+
+Conceptual architecture. Service boundaries and vendors require approval.
+
+Proposed technology stack
+
+
+Component
+Proposed technology
+
+Web frontend
+React, TypeScript, Vite
+
+Mobile
+Expo / React Native
+
+Backend
+Node.js, TypeScript
+
+API framework
+Express or Fastify
+
+Database
+PostgreSQL 16+
+
+Geospatial database
+PostGIS
+
+Database access
+Drizzle ORM or equivalent
+
+Map rendering
+MapLibre GL JS
+
+AI integration
+Server-side AI gateway
+
+Authentication
+Secure identity provider
+
+Media
+Object storage and CDN
+
+Infrastructure
+Managed cloud services
+
+
+
+The stack is documented as a proposal. The owner decisions DEC-05, DEC-06, DEC-07, DEC-11 and DEC-23 remain important before final implementation.
+
+External integrations
+
+VOYEXA will need legitimate integrations for:
+
+• Flight inventory and reservations.
+
+• Hotel inventory.
+
+• Transportation.
+
+• Restaurant services.
+
+• Food delivery.
+
+• Maps and geocoding.
+
+• Routing.
+
+• Payment processing.
+
+• Notifications.
+
+• Translation.
+
+• AI services.
+
+• Email and support.
+
+One important principle: an integration must be real, authorized and tested. A visually functioning button is not evidence that an external booking or payment service works.
+
+18. What has actually been built versus what is planned?
+
+This distinction is extremely important before choosing a new development platform.
+
+VOYEXA's master blueprint describes the intended global platform. It is not itself proof that the entire platform already exists.
+
+The available project records identify a starting implementation with a limited application schema.
+
+Previously documented application database
+
+The read-only TiDB preparation report identifies nine application tables:
+
+
+Table
+Purpose
+
+users
+User identities and authentication-related information
+
+destinations
+Destination catalogue
+
+places
+Attractions, accommodation, restaurants and activities
+
+saved_places
+User-saved places
+
+trips
+Trip records
+
+itinerary_items
+Places organized within trips
+
+mobile_oauth_requests
+Temporary mobile authentication requests
+
+mobile_oauth_handoffs
+Single-use mobile authentication handoffs
+
+mobile_sessions
+Hashed mobile session records
+
+
+
+A tenth table was previously recorded in the live inventory as the Drizzle migration bookkeeping table, normally named __drizzle_migrations; its exact live state was not independently confirmed in that report.
+
+The existing checked-in migration sequence includes five migrations, covering users, destinations, places, trips, saved places and mobile authentication tables.
+
+What this means
+
+There is evidence of an initial technical foundation for:
+
+• User identity.
+
+• Destination data.
+
+• Place catalogues.
+
+• Saved places.
+
+• Basic trip records.
+
+• Itinerary records.
+
+• Mobile authentication flows.
+
+However, that evidence does not establish that the following are already implemented:
+
+• A complete global social network.
+
+• Fully functioning flight bookings.
+
+• Hotel booking integrations.
+
+• Restaurant reservations.
+
+• Food delivery.
+
+• Complete AI agent.
+
+• Global interactive map with live services.
+
+• Healthcare administration system.
+
+• Global business portal.
+
+• International payment ecosystem.
+
+These must be assessed and implemented separately.
+
+V2.6.6 blueprint progress
+
+Static documentation checks reported as passed
+
+The latest delivery report you supplied identifies:
+
+• 20 main blueprint sections.
+
+• A documented cryptographic verification boundary.
+
+• Independent compliance approval architecture.
+
+• Healthcare statutory retention controls.
+
+• Expanded security and lifecycle test specifications.
+
+• An owner decision register covering DEC-01 through DEC-26.
+
+• Static HTML/Markdown consistency checks.
+
+But the same report explicitly states that database, cryptographic, identity-provider and runtime tests remain unexecuted.
+
+That means V2.6.6 is a documentation milestone, not a production-ready application.
+
+19. Business model and revenue strategy
+
+VOYEXA must be commercially sustainable without compromising its basic user experience.
+
+Your original business model has two important distinctions.
+
+A. Free community and healthcare access
+
+
+Service
+User charge
+
+Traveller social network
+$0.00
+
+Healthcare discovery
+$0.00
+
+Administrative appointment requests
+$0.00
+
+Patient booking fee
+$0.00
+
+Patient convenience fee
+$0.00
+
+Public emergency information
+$`0.00
+
+
+
+Healthcare providers may participate in transparent business partnerships, but payment must never influence provider verification or organic clinical rankings.
+
+B. Commercial booking revenue
+
+For non-healthcare commercial services, VOYEXA may generate revenue through:
+
+• Provider-paid commissions.
+
+• Affiliate partnerships.
+
+• Disclosed service fees.
+
+• Authorized booking partnerships.
+
+Potential revenue-generating categories include flights, hotels, taxis, restaurants, shopping, entertainment, tours and activities.
+
+Marketplace commission decision
+
+0%
+
+No commercial commission percentage has been approved.
+
+DEC-17 remains pending. Any previously mentioned 10–15% is illustrative only, not an approved rate.
+
+The revenue model must be transparent and must not introduce hidden patient fees.
+
+20. Development roadmap
+
+VOYEXA is too ambitious to build responsibly as one enormous release.
+
+It needs a phased development strategy while maintaining its global architecture.
+
+VOYEXA release roadmap
+
+• Release 1 — Foundation
+
+* Identity and authentication.
+
+* Core database.
+
+* Destination catalogue.
+
+* Place catalogue.
+
+* Responsive web foundation.
+
+* Basic user profiles.
+
+• Release 2 — Intelligent discovery
+
+* Explore.
+
+* Search.
+
+* AI gateway.
+
+* Global map foundation.
+
+* Saved places.
+
+* Initial trip planning.
+
+• Release 3 — Traveller community
+
+* Social feed.
+
+* Photo and video sharing.
+
+* Following and followers.
+
+* Comments and reactions.
+
+* Privacy and moderation.
+
+• Release 4 — Commercial marketplace
+
+* Provider onboarding.
+
+* Booking integrations.
+
+* Commercial payments.
+
+* Booking management.
+
+* Approved revenue model.
+
+• Release 5 — Healthcare and public services
+
+* Healthcare discovery.
+
+* Administrative appointment requests.
+
+* Healthcare governance.
+
+* Public information integrations.
+
+* Jurisdictional legal reviews.
+
+• Future expansion — Global ecosystem
+
+* More countries and languages.
+
+* Advanced AI assistance.
+
+* Expanded offline capabilities.
+
+* Additional provider integrations.
+
+* Regional infrastructure.
+
+* Continuous security and compliance improvements.
+
+This is a proposed product roadmap, not a claim that these releases have been completed or authorized.
+
+21. Important owner decisions still pending
+
+Your blueprint includes a formal decision register. These decisions must not silently become approved just because a development platform recommends a default.
+
+Some particularly important examples:
+
+
+Decision
+Subject
+Status
+
+DEC-01
+Launch strategy
+Pending
+
+DEC-02
+Pilot geography
+Pending
+
+DEC-03
+Languages
+Pending
+
+DEC-04
+Team and budget
+Pending
+
+DEC-05
+Mobile timing
+Pending
+
+DEC-06
+AI provider
+Pending
+
+DEC-07
+Maps and geospatial provider
+Pending
+
+DEC-11
+Database hosting
+Pending
+
+DEC-12
+Payment provider
+Pending
+
+DEC-17
+Marketplace commission
+No percentage approved
+
+DEC-18
+Retention and backup law
+Legal review
+
+DEC-19
+Healthcare regulatory review
+Legal review
+
+DEC-20
+Independent security audits
+Pending
+
+DEC-23
+Core technology stack
+Pending
+
+DEC-25
+Cryptographic key and backup strategy
+Not approved
+
+DEC-26
+Statutory retention architecture
+Legal review
+
+
+
+Gate 5 remains BLOCKED — development authorization has not been granted under the blueprint.
+
+Before actual implementation, the required governance and security prerequisites must be resolved through the appropriate owner approvals and independent reviews.
+
+22. What makes VOYEXA different?
+
+The most important distinction is that VOYEXA is designed around an interconnected ecosystem rather than a single service.
+
+Consider this example.
+
+A person sees a beautiful photograph of the Maldives in VOYEXA.
+
+• They discover the destination through Explore.
+
+• They follow the traveller who shared it.
+
+• They ask VOYEXA AI about the destination.
+
+• They explore the location on the Global Map.
+
+• They save interesting places.
+
+• They create a trip.
+
+• They discover accommodation.
+
+• They find restaurants and activities.
+
+• They use supported booking integrations.
+
+• They visit the destination.
+
+• They share their own experience.
+
+• Other people discover their journey.
+
+One experience naturally connects to another.
+
+That is the ecosystem we are trying to create.
+
+23. The ultimate VOYEXA experience
+
+
+
+
+
+
+
+
+
+
+
+Imagine VOYEXA several years into its development.
+
+A person opens VOYEXA from anywhere in the world.
+
+They can discover the world, connect with other people, plan journeys, access local services, find experiences and manage their travel.
+
+A traveller from Sri Lanka can share experiences that inspire someone in Japan.
+
+Someone in France can discover a destination in India.
+
+A family can plan a holiday using the AI assistant.
+
+A business can reach eligible customers through authorized partnerships.
+
+A person who has never travelled can explore thousands of destinations through the community.
+
+All of these experiences belong to one connected platform.
+
+VOYEXA should make the world feel closer, more discoverable and easier to explore.
+
+24. The master definition — ready to give another AI development platform
+
+This is the condensed product definition that should accompany your detailed requirements when starting development somewhere else.
+
+VOYEXA — GLOBAL TRAVEL & LIFESTYLE SUPER-APP
+
+Brand: VOYEXA
+Tagline: One World. One Platform. Endless Possibilities.
+
+Product Definition
+
+VOYEXA is an ambitious, globally scalable, AI-powered Travel, Lifestyle, Discovery, Social Networking and Services Super-App.
+
+Its purpose is to connect people, destinations, travellers, businesses, experiences and useful services through one unified digital ecosystem.
+
+VOYEXA is designed to support the complete travel lifecycle:
+
+• Before travelling: Inspiration, destination discovery, research, AI assistance and trip planning.
+• During travelling: Navigation, local discovery, transportation, accommodation, activities, communication and travel assistance.
+• After travelling: Travel memories, stories, photography, videos, community engagement and recommendations.
+
+The platform must also serve people who have never travelled, allowing them to discover destinations, follow travellers, explore experiences and participate in the global community.
+
+Core Modules
+
+1. Unified identity and multi-experience profiles.
+2. Home dashboard.
+3. Explore and global destination discovery.
+4. Dedicated Global Interactive Map.
+5. Intelligent multilingual search.
+6. VOYEXA AI assistant.
+7. Trip planning and itinerary management.
+8. Traveller social networking.
+9. Photo, video and travel-story sharing.
+10. Flight discovery and booking integrations.
+11. Hotel and accommodation discovery and booking.
+12. Taxi and transportation services.
+13. Restaurant discovery and reservations.
+14. Food ordering integrations.
+15. Shopping and merchant discovery.
+16. Cinema, events and entertainment services.
+17. Tours, activities and travel packages.
+18. Healthcare discovery and administrative appointment requests.
+19. Public information and government-service discovery.
+20. Business and provider portal.
+21. Notifications and customer support.
+22. Privacy, security, moderation and compliance systems.
+
+Global Requirements
+
+• Global-first architecture.
+• Multicountry and multiregion support.
+• Multilingual design.
+• Multiple currencies and time zones.
+• Responsive website.
+• Android and iOS applications.
+• Secure unified identity.
+• Scalable backend and database.
+• Geospatial infrastructure.
+• External provider integrations.
+• International localization.
+• Appropriate offline capabilities.
+
+Business Model
+
+Basic traveller social networking is free.
+
+Healthcare discovery and administrative appointment requests are free. Patient platform, booking and convenience fees must remain exactly `$0.00.
+
+Healthcare provider verification cannot be purchased. Provider partnerships must not influence organic clinical rankings.
+
+Commercial non-healthcare booking services may generate transparent provider commissions, affiliate revenue or disclosed service fees.
+
+No marketplace commission percentage has been approved. DEC-17 remains pending.
+
+Safety and Governance
+
+• Adult-to-minor direct messaging blocked server-side.
+• No ordinary opt-in or guardian-based bypass.
+• Minor profiles private by default.
+• No public exposure of precise minor GPS.
+• Media metadata sanitization.
+• Appropriate human safeguarding oversight.
+• Strict non-EHR healthcare boundary.
+• Secure data access and tenant isolation.
+• Appropriate retention and backup policies.
+• No fabricated availability, prices, bookings or emergency information.
+• Independent security, cryptographic and legal reviews.
+
+Product and Engineering Principles
+
+Build a coherent, premium-quality, interconnected global platform rather than a collection of disconnected demo screens.
+
+Prioritize real functionality, clean architecture, security, accessibility, maintainability, reliable integrations and excellent user experience.
+
+Do not claim a feature is implemented unless it actually works and has been tested.
+
+Do not silently approve unresolved architectural, commercial, security or legal decisions.
+
+Preserve the global vision while delivering through carefully controlled development phases.
+
+Final Vision:
+
+VOYEXA is intended to become a trusted global digital companion connecting people with the world, travel experiences, businesses, information and useful services through one intelligent platform.
+
+VOYEXA — One World. One Platform. Endless Possibilities.
+
+25. One important brand consideration before building
+
+I also checked the name VOYEXA online. There are already publicly visible travel-related businesses using similar or identical names, including Voyexa Travel Network and Voyexa Holidays. This does not establish whether your proposed brand can or cannot be registered, but it means trademark, company-name and domain availability should be checked before committing to a global launch. About +2
+
+My final recommendation
+
+I would not ask another AI platform to simply "build a travel app."
+
+I would give it the complete VOYEXA product definition, the latest master blueprint, and an explicit instruction to preserve the architecture and governance decisions.
+
+The most important thing is to protect the original vision while allowing the development platform to make sensible engineering decisions.
+
+You have a much bigger ambition than a simple travel-booking application.
+
+VOYEXA is intended to connect the journey, the traveller, the destination, the community and the services around them. 🌍
+
+And that is the vision I would carry forward.
+
+9

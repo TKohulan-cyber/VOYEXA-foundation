@@ -1,0 +1,8 @@
+{
+  "name": "VOYEXA",
+  "description": "One World. One Platform. Endless Possibilities. Global travel discovery, top-level interactive map, AI-curated day-by-day trip planning, multi-currency budgeting, offline PWA access, free traveller community, and free non-EHR healthcare discovery.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

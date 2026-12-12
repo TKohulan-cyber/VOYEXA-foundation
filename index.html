@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>VOYEXA — One World. One Platform. Endless Possibilities.</title>
+    <meta
+      name="description"
+      content="Global travel discovery, interactive OpenStreetMap world map, AI-curated trip planning, multi-currency budgeting, offline PWA vault, free traveller community, and free non-EHR healthcare discovery."
+    />
+    <meta property="og:title" content="VOYEXA — One World. One Platform. Endless Possibilities." />
+    <meta
+      property="og:description"
+      content="Discover destinations, explore the Global Map, plan day-by-day trips offline, track multi-currency budgets, and connect with travellers worldwide."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#0B1F3B" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="VOYEXA" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,400&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      try {
+        if (localStorage.getItem('voyexa_theme') === 'dark') {
+          document.documentElement.classList.add('dark');
+          document.documentElement.style.colorScheme = 'dark';
+        }
+      } catch (e) {}
+    </script>
+  </head>
+  <body class="bg-[#F5F7FA] text-[#0B1F3B] antialiased transition-colors duration-200 selection:bg-[#00D4FF]/25 selection:text-[#0B1F3B] dark:bg-[#0B1F3B] dark:text-[#F5F7FA] dark:selection:text-[#F5F7FA]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

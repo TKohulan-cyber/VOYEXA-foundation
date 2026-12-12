@@ -1,0 +1,2042 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // PILLAR 1: DEFAULT-DENY CATCH-ALL
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // SHARED AUTHENTICATION, RBAC & VALIDATION HELPERS
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrapAdmin() {
+      return isSignedIn()
+        && request.auth.token.email == 'tkokula8@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    // Fail-closed adult verification lookup (never called inside allow list)
+    function isVerifiedAdultAccount(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid))
+        && get(/databases/$(database)/documents/users/$(uid)).data.isVerifiedAdult == true
+        && get(/databases/$(database)/documents/users/$(uid)).data.isMinor == false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function affectedKeys() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9._-]+$');
+    }
+
+    function isValidInviteCode(val) {
+      return val is string
+        && val.size() >= 6
+        && val.size() <= 24
+        && val.matches('^[A-Z0-9-]+$');
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isIsoDate(val) {
+      return val is string && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isCurrencyCode(val) {
+      return val is string && val.matches('^[A-Z]{3}$');
+    }
+
+    // =========================================================================
+    // ENTITY VALIDATORS (SYNCHRONIZED WITH firebase-blueprint.json)
+    // =========================================================================
+
+    function isValidInnerCircle(ic) {
+      return ic is map
+        && ic.keys().hasAll(['subscribed', 'memberName', 'memberHandle', 'subscribedAt'])
+        && ic.keys().hasOnly(['subscribed', 'memberName', 'memberHandle', 'subscribedAt'])
+        && ic.subscribed is bool
+        && ic.memberName is string && ic.memberName.size() <= 80
+        && ic.memberHandle is string && ic.memberHandle.size() <= 80
+        && ic.subscribedAt is string && ic.subscribedAt.size() <= 40;
+    }
+
+    function isValidLoyaltyState(l) {
+      return l is map
+        && l.keys().hasAll(['coins', 'totalEarned', 'unlockedFrameIds', 'equippedFrameId', 'awardedBadgeIds'])
+        && l.keys().hasOnly(['coins', 'totalEarned', 'unlockedFrameIds', 'equippedFrameId', 'awardedBadgeIds'])
+        && l.coins is int && l.coins >= 0 && l.coins <= 1000000
+        && l.totalEarned is int && l.totalEarned >= 0 && l.totalEarned <= 1000000
+        && l.unlockedFrameIds is list && l.unlockedFrameIds.size() <= 20
+        && l.equippedFrameId in ['none', 'royal-gold', 'sapphire-cyan', 'emerald-explorer']
+        && l.awardedBadgeIds is list && l.awardedBadgeIds.size() <= 50;
+    }
+
+    function isValidUserPrivateProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'username', 'dob', 'profileVisibility',
+          'activeMode', 'baseCurrency', 'preferredLanguage', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'username', 'bio', 'homeCountry', 'dob',
+          'interests', 'profileVisibility', 'activeMode', 'baseCurrency',
+          'preferredLanguage', 'savedPlaceIds', 'followingIds', 'emergencyContacts',
+          'innerCircle', 'loyalty', 'missionPersona',
+          'isMinor', 'isVerifiedAdult', 'familyRole', 'parentEmailVerified', 'parentVerifiedEmail',
+          'linkedParentId', 'linkedFamilyCode', 'generatedTrustedLinkCode',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && isOptionalString(data, 'email', 254)
+        && isNonEmptyString(data.displayName, 80)
+        && data.username is string && data.username.size() >= 2 && data.username.size() <= 40
+        && data.username.matches('^@?[a-zA-Z0-9._-]{1,39}$')
+        && isOptionalString(data, 'bio', 300)
+        && isOptionalString(data, 'homeCountry', 80)
+        && isIsoDate(data.dob)
+        && (!('interests' in data) || (data.interests is list && data.interests.size() <= 12))
+        && data.profileVisibility in ['Public', 'Private']
+        && data.activeMode in ['audience_traveller', 'business_provider', 'healthcare_requester']
+        && isCurrencyCode(data.baseCurrency)
+        && data.preferredLanguage in ['en', 'es', 'fr', 'ja', 'si', 'ta']
+        && (!('savedPlaceIds' in data) || (data.savedPlaceIds is list && data.savedPlaceIds.size() <= 200))
+        && (!('followingIds' in data) || (data.followingIds is list && data.followingIds.size() <= 200))
+        && (!('emergencyContacts' in data) || (data.emergencyContacts is list && data.emergencyContacts.size() <= 20))
+        && (!('innerCircle' in data) || isValidInnerCircle(data.innerCircle))
+        && (!('loyalty' in data) || isValidLoyaltyState(data.loyalty))
+        && (!('missionPersona' in data) || data.missionPersona in ['vacationer', 'adventurer', 'digital_nomad', 'researcher', 'local_explorer', 'crisis_traveler'])
+        && (!('isMinor' in data) || data.isMinor is bool)
+        && (!('isVerifiedAdult' in data) || data.isVerifiedAdult is bool)
+        // Fail-closed invariant: A minor (<18) can NEVER have isVerifiedAdult == true
+        && (!('isMinor' in data) || data.isMinor == false || (!('isVerifiedAdult' in data) || data.isVerifiedAdult == false))
+        && (!('familyRole' in data) || data.familyRole in ['self', 'parent', 'minor', 'guardian', 'loved_one'])
+        && (!('parentEmailVerified' in data) || data.parentEmailVerified is bool)
+        && isOptionalString(data, 'parentVerifiedEmail', 254)
+        && isOptionalString(data, 'linkedParentId', 128)
+        && (!('linkedFamilyCode' in data) || (data.linkedFamilyCode is string && data.linkedFamilyCode.matches('^(TRU|FAM)-[0-9]{4}$')))
+        && (!('generatedTrustedLinkCode' in data) || (data.generatedTrustedLinkCode is string && data.generatedTrustedLinkCode.matches('^TRU-[0-9]{4}$')))
+        // Fail-closed link code generation lock: ONLY isVerifiedAdult == true && isMinor == false may hold a generatedTrustedLinkCode
+        && (!('generatedTrustedLinkCode' in data) || (('isVerifiedAdult' in data) && data.isVerifiedAdult == true && (!('isMinor' in data) || data.isMinor == false)))
+        && (!('createdAt' in data) || data.createdAt is timestamp)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'username', 'bio', 'roleLabel', 'isMinor', 'isPublic', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'username', 'bio', 'roleLabel', 'isMinor', 'isPublic', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && isNonEmptyString(data.displayName, 80)
+        && data.username is string && data.username.size() >= 2 && data.username.size() <= 40
+        && data.username.matches('^@?[a-zA-Z0-9._-]{1,39}$')
+        && data.bio is string && data.bio.size() <= 300
+        && data.roleLabel in ['Traveller', 'Local Guide', 'Service Provider']
+        && data.isMinor is bool
+        && data.isPublic is bool
+        // Permanent Child-Safety Rule: Minors (<18) can NEVER have a public profile
+        && (!data.isMinor || data.isPublic == false)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTrip(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'name', 'destinationId', 'departureDate', 'returnDate',
+          'travellers', 'purpose', 'budgetTier', 'budgetLimit', 'currency', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'name', 'startingLocation', 'destinationId', 'departureDate',
+          'returnDate', 'travellers', 'purpose', 'budgetTier', 'budgetLimit', 'currency',
+          'interests', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && isNonEmptyString(data.name, 120)
+        && isOptionalString(data, 'startingLocation', 120)
+        && isNonEmptyString(data.destinationId, 64)
+        && isIsoDate(data.departureDate)
+        && isIsoDate(data.returnDate)
+        && data.travellers is int && data.travellers >= 1 && data.travellers <= 50
+        && data.purpose in ['Leisure', 'Adventure', 'Family', 'Workation', 'Solo']
+        && data.budgetTier in ['Budget', 'Moderate', 'Luxury']
+        && data.budgetLimit is number && data.budgetLimit >= 0 && data.budgetLimit <= 100000000
+        && isCurrencyCode(data.currency)
+        && (!('interests' in data) || (data.interests is list && data.interests.size() <= 12))
+        && isOptionalString(data, 'notes', 1000)
+        && (!('createdAt' in data) || data.createdAt is timestamp)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidItineraryItem(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'tripId', 'title', 'itemType', 'dayNumber', 'sortOrder', 'startTime', 'notes', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'tripId', 'placeId', 'title', 'itemType', 'dayNumber',
+          'sortOrder', 'startTime', 'notes', 'latitude', 'longitude', 'source', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && isValidId(data.tripId)
+        && isOptionalString(data, 'placeId', 100)
+        && isNonEmptyString(data.title, 140)
+        && data.itemType in ['Attraction', 'Meal', 'Accommodation', 'Transport', 'Activity', 'Note']
+        && data.dayNumber is int && data.dayNumber >= 1 && data.dayNumber <= 60
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 500
+        && data.startTime is string && data.startTime.size() <= 20
+        && data.notes is string && data.notes.size() <= 600
+        && (!('latitude' in data) || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90))
+        && (!('longitude' in data) || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180))
+        && (!('source' in data) || data.source in ['Verified', 'Partner-provided', 'Community', 'Editorial', 'AI Suggestion'])
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExpense(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'tripId', 'title', 'category', 'amountOriginal',
+          'currencyOriginal', 'amountConverted', 'currencyBase', 'fxRateUsed',
+          'fxTimestamp', 'date', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'tripId', 'title', 'category', 'amountOriginal',
+          'currencyOriginal', 'amountConverted', 'currencyBase', 'fxRateUsed',
+          'fxTimestamp', 'date', 'notes', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && isValidId(data.tripId)
+        && isNonEmptyString(data.title, 140)
+        && data.category in ['Accommodation', 'Food & Dining', 'Transport', 'Activities', 'Gear & Shopping', 'Other']
+        && data.amountOriginal is number && data.amountOriginal >= 0 && data.amountOriginal <= 100000000
+        && isCurrencyCode(data.currencyOriginal)
+        && data.amountConverted is number && data.amountConverted >= 0 && data.amountConverted <= 100000000
+        && isCurrencyCode(data.currencyBase)
+        && data.fxRateUsed is number && data.fxRateUsed >= 0
+        && data.fxTimestamp is string && data.fxTimestamp.size() <= 80
+        && isIsoDate(data.date)
+        && isOptionalString(data, 'notes', 400)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidJournalEntry(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'tripId', 'title', 'body', 'entryDate', 'photoCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'tripId', 'title', 'body', 'entryDate',
+          'locationNote', 'mood', 'photoCount',
+          'isResearchNote', 'researchEncrypted', 'saltBase64', 'ivBase64', 'ciphertextBase64',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && isValidId(data.tripId)
+        && isNonEmptyString(data.title, 140)
+        && isNonEmptyString(data.body, 5000)
+        && isIsoDate(data.entryDate)
+        && isOptionalString(data, 'locationNote', 160)
+        && (!('mood' in data) || data.mood in ['Inspired', 'Relaxed', 'Adventurous', 'Grateful', 'Reflective'])
+        && data.photoCount is int && data.photoCount >= 0 && data.photoCount <= 6
+        && (!('isResearchNote' in data) || data.isResearchNote is bool)
+        && (!('researchEncrypted' in data) || data.researchEncrypted is bool)
+        && isOptionalString(data, 'saltBase64', 64)
+        && isOptionalString(data, 'ivBase64', 64)
+        && isOptionalString(data, 'ciphertextBase64', 16000)
+        // Stage 4I: Research Mode notes MUST carry AES-GCM ciphertext before syncing to Firestore
+        && (!('isResearchNote' in data && data.isResearchNote == true) || (
+          'researchEncrypted' in data && data.researchEncrypted == true
+          && 'saltBase64' in data && isNonEmptyString(data.saltBase64, 64)
+          && 'ivBase64' in data && isNonEmptyString(data.ivBase64, 64)
+          && 'ciphertextBase64' in data && isNonEmptyString(data.ciphertextBase64, 16000)
+        ))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTimeCapsule(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'tripId', 'title', 'unlockDate',
+          'saltBase64', 'ivBase64', 'ciphertextBase64', 'encrypted', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'tripId', 'title', 'unlockDate',
+          'saltBase64', 'ivBase64', 'ciphertextBase64', 'encrypted', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && isValidId(data.tripId)
+        && isNonEmptyString(data.title, 120)
+        && isIsoDate(data.unlockDate)
+        && isNonEmptyString(data.saltBase64, 64)
+        && isNonEmptyString(data.ivBase64, 64)
+        && isNonEmptyString(data.ciphertextBase64, 12000)
+        && data.encrypted is bool && data.encrypted == true
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPreDepartureTask(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'tripId', 'title', 'completed', 'isDefault',
+          'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'tripId', 'title', 'completed', 'isDefault',
+          'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && isValidId(data.tripId)
+        && isNonEmptyString(data.title, 140)
+        && data.completed is bool
+        && data.isDefault is bool
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCurrencyAlert(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'fromCurrency', 'toCurrency', 'targetRate', 'active',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'fromCurrency', 'toCurrency', 'targetRate', 'active',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && isCurrencyCode(data.fromCurrency)
+        && isCurrencyCode(data.toCurrency)
+        && data.fromCurrency != data.toCurrency
+        && data.targetRate is number && data.targetRate > 0 && data.targetRate <= 100000000
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSafetyCheckIn(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'destinationLabel', 'checkedInAt', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'destinationLabel', 'checkedInAt', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && isNonEmptyString(data.destinationLabel, 120)
+        && data.checkedInAt is timestamp
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAppointmentRequest(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'providerId', 'providerName', 'requesterName', 'contactPhone',
+          'preferredDate', 'preferredTime', 'visitType', 'status', 'feeUsd', 'requestedAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'providerId', 'providerName', 'requesterName', 'contactPhone',
+          'preferredDate', 'preferredTime', 'visitType', 'status', 'statusNote', 'reviewedAt',
+          'feeUsd', 'requestedAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && isValidId(data.providerId)
+        && isNonEmptyString(data.providerName, 160)
+        && isNonEmptyString(data.requesterName, 100)
+        && data.contactPhone is string && data.contactPhone.size() >= 3 && data.contactPhone.size() <= 40
+        && isIsoDate(data.preferredDate)
+        && data.preferredTime in ['Morning', 'Afternoon', 'Evening']
+        && data.visitType in ['General Consultation', 'Follow-up', 'Travel Vaccination', 'Administrative Inquiry']
+        && data.status in ['Requested', 'Confirmed by provider', 'Declined', 'Cancelled']
+        && isOptionalString(data, 'statusNote', 300)
+        && isOptionalString(data, 'reviewedAt', 40)
+        // Permanent Rule #4: Zero VOYEXA patient platform, booking, or convenience fees
+        && data.feeUsd is int && data.feeUsd == 0
+        && data.requestedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCommunityPost(data) {
+      return data.keys().hasAll([
+          'id', 'authorId', 'authorName', 'authorHandle', 'authorLocation',
+          'caption', 'destinationId', 'isHiddenGem', 'likes', 'reported', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'authorId', 'authorName', 'authorHandle', 'authorLocation',
+          'caption', 'destinationId', 'placeId', 'isHiddenGem', 'likes', 'reported', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.authorId)
+        && isNonEmptyString(data.authorName, 80)
+        && data.authorHandle is string && data.authorHandle.size() >= 2 && data.authorHandle.size() <= 40
+        && data.authorLocation is string && data.authorLocation.size() <= 100
+        && isNonEmptyString(data.caption, 1200)
+        && isNonEmptyString(data.destinationId, 64)
+        && isOptionalString(data, 'placeId', 100)
+        && data.isHiddenGem is bool
+        && data.likes is int && data.likes >= 0 && data.likes <= 10000000
+        && data.reported is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPostComment(data) {
+      return data.keys().hasAll([
+          'id', 'postId', 'authorId', 'authorName', 'authorHandle', 'text', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'postId', 'authorId', 'authorName', 'authorHandle', 'text', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.postId)
+        && isValidId(data.authorId)
+        && isNonEmptyString(data.authorName, 80)
+        && data.authorHandle is string && data.authorHandle.size() >= 2 && data.authorHandle.size() <= 40
+        && isNonEmptyString(data.text, 600)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBusinessListing(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'destinationId', 'name', 'category', 'description',
+          'address', 'latitude', 'longitude', 'website', 'openingHours',
+          'infoSource', 'listingStatus', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'destinationId', 'name', 'category', 'description',
+          'address', 'latitude', 'longitude', 'website', 'openingHours',
+          'infoSource', 'listingStatus', 'reviewNote', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && isNonEmptyString(data.destinationId, 64)
+        && isNonEmptyString(data.name, 120)
+        && data.category in ['Attraction', 'Hidden Gem', 'Hotel', 'Restaurant', 'Food Delivery', 'Gear Rental', 'Transport', 'Local Guide']
+        && isNonEmptyString(data.description, 1000)
+        && data.address is string && data.address.size() <= 200
+        && data.latitude is number && data.latitude >= -90 && data.latitude <= 90
+        && data.longitude is number && data.longitude >= -180 && data.longitude <= 180
+        && data.website is string && data.website.size() <= 300
+        && data.openingHours is string && data.openingHours.size() <= 100
+        && data.infoSource in ['Partner-provided', 'Verified', 'Editorial']
+        && data.listingStatus in ['Pending review', 'Published', 'Rejected']
+        && isOptionalString(data, 'reviewNote', 400)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHealthcareProvider(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'providerType', 'destinationId', 'address', 'phone',
+          'website', 'specialties', 'latitude', 'longitude', 'verificationStatus',
+          'acceptsRequests', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'providerType', 'destinationId', 'address', 'phone',
+          'website', 'specialties', 'latitude', 'longitude', 'verificationStatus',
+          'verificationAuthority', 'verificationNotes', 'verifiedAt',
+          'acceptsRequests', 'isSandboxEntry', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isNonEmptyString(data.name, 160)
+        && data.providerType in ['Hospital', 'Clinic', 'Pharmacy', 'Urgent Care']
+        && isNonEmptyString(data.destinationId, 64)
+        && data.address is string && data.address.size() <= 200
+        && data.phone is string && data.phone.size() <= 80
+        && data.website is string && data.website.size() <= 300
+        && data.specialties is list && data.specialties.size() <= 20
+        && data.latitude is number && data.latitude >= -90 && data.latitude <= 90
+        && data.longitude is number && data.longitude >= -180 && data.longitude <= 180
+        && data.verificationStatus in ['Verified', 'Unverified']
+        && isOptionalString(data, 'verificationAuthority', 160)
+        && isOptionalString(data, 'verificationNotes', 500)
+        && isOptionalString(data, 'verifiedAt', 40)
+        && data.acceptsRequests is bool
+        && (!('isSandboxEntry' in data) || data.isSandboxEntry is bool)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidModerationAudit(data) {
+      return data.keys().hasAll(['id', 'actorUid', 'category', 'action', 'targetLabel', 'createdAt'])
+        && data.keys().hasOnly(['id', 'actorUid', 'category', 'action', 'targetLabel', 'notes', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.actorUid)
+        && data.category in ['business_review', 'community_moderation', 'child_safety', 'healthcare_verification']
+        && isNonEmptyString(data.action, 140)
+        && isNonEmptyString(data.targetLabel, 160)
+        && isOptionalString(data, 'notes', 500)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'grantedAt'])
+        && isValidId(data.uid)
+        && isNonEmptyString(data.email, 254)
+        && data.grantedAt is timestamp;
+    }
+
+    function isValidMessageRoom(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'roomType', 'creatorUid', 'participantUids',
+          'participantNames', 'containsMinor', 'containsAdult', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'roomType', 'creatorUid', 'participantUids',
+          'participantNames', 'containsMinor', 'containsAdult', 'tripId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isNonEmptyString(data.name, 100)
+        && data.roomType in ['group', 'direct', 'provider']
+        && isValidId(data.creatorUid)
+        && data.participantUids is list && data.participantUids.size() >= 1 && data.participantUids.size() <= 20
+        && data.participantNames is list && data.participantNames.size() >= 1 && data.participantNames.size() <= 20
+        && data.containsMinor is bool
+        && data.containsAdult is bool
+        // Permanent Child-Safety Rule #7 enforced directly at database rules layer
+        && !(data.containsMinor && data.containsAdult)
+        && isOptionalString(data, 'tripId', 100)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEncryptedMessage(data) {
+      return data.keys().hasAll([
+          'id', 'roomId', 'senderId', 'senderName', 'participantUids',
+          'ciphertextBase64', 'ivBase64', 'saltBase64', 'encrypted', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'roomId', 'senderId', 'senderName', 'participantUids',
+          'ciphertextBase64', 'ivBase64', 'saltBase64', 'encrypted', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.roomId)
+        && isValidId(data.senderId)
+        && isNonEmptyString(data.senderName, 80)
+        && data.participantUids is list && data.participantUids.size() >= 1 && data.participantUids.size() <= 20
+        && isNonEmptyString(data.ciphertextBase64, 8000)
+        && isNonEmptyString(data.ivBase64, 64)
+        && isNonEmptyString(data.saltBase64, 64)
+        && data.encrypted is bool && data.encrypted == true
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSharedTrip(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'ownerName', 'name', 'destinationId', 'departureDate', 'returnDate',
+          'travellers', 'purpose', 'budgetTier', 'budgetLimit', 'currency',
+          'memberUids', 'memberNames', 'inviteCode', 'inviteEnabled',
+          'containsMinor', 'containsAdult', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'ownerName', 'name', 'startingLocation', 'destinationId',
+          'departureDate', 'returnDate', 'travellers', 'purpose', 'budgetTier', 'budgetLimit',
+          'currency', 'interests', 'notes', 'memberUids', 'memberNames', 'inviteCode',
+          'inviteEnabled', 'lastJoinedInviteCode', 'lastAddedMemberUid', 'containsMinor', 'containsAdult',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && isNonEmptyString(data.ownerName, 80)
+        && isNonEmptyString(data.name, 120)
+        && isOptionalString(data, 'startingLocation', 120)
+        && isNonEmptyString(data.destinationId, 64)
+        && isIsoDate(data.departureDate)
+        && isIsoDate(data.returnDate)
+        && data.travellers is int && data.travellers >= 1 && data.travellers <= 50
+        && data.purpose in ['Leisure', 'Adventure', 'Family', 'Workation', 'Solo']
+        && data.budgetTier in ['Budget', 'Moderate', 'Luxury']
+        && data.budgetLimit is number && data.budgetLimit >= 0 && data.budgetLimit <= 100000000
+        && isCurrencyCode(data.currency)
+        && (!('interests' in data) || (data.interests is list && data.interests.size() <= 12))
+        && isOptionalString(data, 'notes', 1000)
+        && data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 20 && data.memberUids[0] is string
+        && data.memberNames is list && data.memberNames.size() >= 1 && data.memberNames.size() <= 20 && data.memberNames[0] is string
+        && data.memberUids.size() == data.memberNames.size()
+        && data.ownerId in data.memberUids
+        && isValidInviteCode(data.inviteCode)
+        && data.inviteEnabled is bool
+        && isOptionalString(data, 'lastJoinedInviteCode', 24)
+        && isOptionalString(data, 'lastAddedMemberUid', 128)
+        && data.containsMinor is bool
+        && data.containsAdult is bool
+        // Permanent Child-Safety Rule #7: Strictly single-cohort (Adult-only OR Minor-peer-only)
+        && !(data.containsMinor && data.containsAdult)
+        && data.containsMinor != data.containsAdult
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTripInvite(data) {
+      return data.keys().hasAll([
+          'inviteCode', 'tripId', 'tripName', 'destinationId', 'ownerId', 'ownerName',
+          'containsMinor', 'containsAdult', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'inviteCode', 'tripId', 'tripName', 'destinationId', 'ownerId', 'ownerName',
+          'containsMinor', 'containsAdult', 'active', 'createdAt', 'updatedAt'
+        ])
+        && isValidInviteCode(data.inviteCode)
+        && isValidId(data.tripId)
+        && isNonEmptyString(data.tripName, 120)
+        && isNonEmptyString(data.destinationId, 64)
+        && isValidId(data.ownerId)
+        && isNonEmptyString(data.ownerName, 80)
+        && data.containsMinor is bool
+        && data.containsAdult is bool
+        && !(data.containsMinor && data.containsAdult)
+        && data.containsMinor != data.containsAdult
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedItineraryItem(data) {
+      return data.keys().hasAll([
+          'id', 'tripId', 'addedByUid', 'addedByName', 'memberUids',
+          'title', 'itemType', 'dayNumber', 'sortOrder', 'startTime', 'notes', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'tripId', 'addedByUid', 'addedByName', 'memberUids',
+          'placeId', 'title', 'itemType', 'dayNumber', 'sortOrder',
+          'startTime', 'notes', 'latitude', 'longitude', 'source', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.tripId)
+        && isValidId(data.addedByUid)
+        && isNonEmptyString(data.addedByName, 80)
+        && data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 20 && data.memberUids[0] is string
+        && isOptionalString(data, 'placeId', 100)
+        && isNonEmptyString(data.title, 140)
+        && data.itemType in ['Attraction', 'Meal', 'Accommodation', 'Transport', 'Activity', 'Note']
+        && data.dayNumber is int && data.dayNumber >= 1 && data.dayNumber <= 60
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 500
+        && data.startTime is string && data.startTime.size() <= 20
+        && data.notes is string && data.notes.size() <= 600
+        && (!('latitude' in data) || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90))
+        && (!('longitude' in data) || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180))
+        && (!('source' in data) || data.source in ['Verified', 'Partner-provided', 'Community', 'Editorial', 'AI Suggestion'])
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedExpense(data) {
+      return data.keys().hasAll([
+          'id', 'tripId', 'paidByUid', 'paidByName', 'memberUids', 'title', 'category',
+          'amountOriginal', 'currencyOriginal', 'amountConverted', 'currencyBase',
+          'fxRateUsed', 'fxTimestamp', 'date', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'tripId', 'paidByUid', 'paidByName', 'memberUids', 'title', 'category',
+          'amountOriginal', 'currencyOriginal', 'amountConverted', 'currencyBase',
+          'fxRateUsed', 'fxTimestamp', 'date', 'notes', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.tripId)
+        && isValidId(data.paidByUid)
+        && isNonEmptyString(data.paidByName, 80)
+        && data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 20 && data.memberUids[0] is string
+        && isNonEmptyString(data.title, 140)
+        && data.category in ['Accommodation', 'Food & Dining', 'Transport', 'Activities', 'Gear & Shopping', 'Other']
+        && data.amountOriginal is number && data.amountOriginal >= 0 && data.amountOriginal <= 100000000
+        && isCurrencyCode(data.currencyOriginal)
+        && data.amountConverted is number && data.amountConverted >= 0 && data.amountConverted <= 100000000
+        && isCurrencyCode(data.currencyBase)
+        && data.fxRateUsed is number && data.fxRateUsed >= 0
+        && data.fxTimestamp is string && data.fxTimestamp.size() <= 80
+        && isIsoDate(data.date)
+        && isOptionalString(data, 'notes', 400)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedProposedStop(data) {
+      return data.keys().hasAll([
+          'id', 'tripId', 'proposedByUid', 'proposedByName', 'memberUids',
+          'title', 'category', 'dayNumber', 'notes', 'upvoterUids', 'downvoterUids',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'tripId', 'proposedByUid', 'proposedByName', 'memberUids',
+          'title', 'category', 'dayNumber', 'notes', 'upvoterUids', 'downvoterUids',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.tripId)
+        && isValidId(data.proposedByUid)
+        && isNonEmptyString(data.proposedByName, 80)
+        && data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 20 && data.memberUids[0] is string
+        && isNonEmptyString(data.title, 140)
+        && data.category in ['Attraction', 'Meal', 'Accommodation', 'Transport', 'Activity', 'Hidden Gem']
+        && data.dayNumber is int && data.dayNumber >= 1 && data.dayNumber <= 60
+        && data.notes is string && data.notes.size() <= 500
+        && data.upvoterUids is list && data.upvoterUids.size() <= 20
+        && data.downvoterUids is list && data.downvoterUids.size() <= 20
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBookingRequest(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'tripId', 'placeId', 'placeName', 'placeCategory',
+          'partnerName', 'requestedDate', 'partySize', 'status',
+          'commissionPercent', 'chargedUsd', 'isSandboxSimulation',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'tripId', 'placeId', 'placeName', 'placeCategory',
+          'partnerName', 'requestedDate', 'partySize', 'specialNotes', 'status',
+          'commissionPercent', 'chargedUsd', 'isSandboxSimulation',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && isValidId(data.tripId)
+        && isValidId(data.placeId)
+        && isNonEmptyString(data.placeName, 120)
+        && data.placeCategory in ['Hotel', 'Restaurant', 'Local Guide', 'Transport', 'Flight', 'Train', 'Theatre', 'Food Delivery', 'Gear Rental']
+        && data.partnerName in ['Booking.com', 'Viator', 'Uber Eats', 'Expedia', 'OpenTable']
+        && isIsoDate(data.requestedDate)
+        && data.partySize is int && data.partySize >= 1 && data.partySize <= 20
+        && isOptionalString(data, 'specialNotes', 200)
+        && data.status in ['Simulated', 'Pending DEC-17', 'Cancelled']
+        && data.commissionPercent is int && data.commissionPercent == 0
+        && data.chargedUsd is int && data.chargedUsd == 0
+        && data.isSandboxSimulation is bool && data.isSandboxSimulation == true
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubscription(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'tier', 'status', 'monthlyPriceUsd',
+          'chargedUsd', 'dec17Approved', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'tier', 'status', 'monthlyPriceUsd',
+          'chargedUsd', 'dec17Approved', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.tier in ['free', 'pro', 'partner_starter', 'partner_growth', 'partner_enterprise']
+        && data.status in ['simulated', 'inactive']
+        && data.monthlyPriceUsd is int && data.monthlyPriceUsd >= 0 && data.monthlyPriceUsd <= 129
+        && data.chargedUsd is int && data.chargedUsd == 0
+        && data.dec17Approved is bool && data.dec17Approved == false
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlayStoreRating(data) {
+      return data.keys().hasAll([
+          'id', 'authorId', 'authorName', 'authorHandle', 'starRating',
+          'title', 'comment', 'appVersion', 'deviceLabel', 'playStoreReviewId',
+          'verificationSource', 'helpfulCount', 'sharedToFeed', 'reported',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'authorId', 'authorName', 'authorHandle', 'starRating',
+          'title', 'comment', 'appVersion', 'deviceLabel', 'playStoreReviewId',
+          'verificationSource', 'helpfulCount', 'sharedToFeed', 'reported',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.authorId)
+        && isNonEmptyString(data.authorName, 80)
+        && data.authorHandle is string && data.authorHandle.size() >= 2 && data.authorHandle.size() <= 40
+        && data.starRating is int && data.starRating >= 1 && data.starRating <= 5
+        && isNonEmptyString(data.title, 100)
+        && data.comment is string && data.comment.size() >= 5 && data.comment.size() <= 800
+        && isNonEmptyString(data.appVersion, 24)
+        && data.deviceLabel is string && data.deviceLabel.size() <= 60
+        && isNonEmptyString(data.playStoreReviewId, 120)
+        && data.verificationSource in ['Play Store Community Share', 'Sandbox Play Webhook', 'Verified Google Play API']
+        && data.helpfulCount is int && data.helpfulCount >= 0
+        && data.sharedToFeed is bool
+        && data.reported is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFamilyLinkCode(code) {
+      return code is string && code.matches('^(TRU|FAM)-[0-9]{4}$');
+    }
+
+    function isValidFamilyLink(data) {
+      return data.keys().hasAll([
+          'id', 'minorId', 'minorName', 'parentId', 'parentName',
+          'linkCode', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'minorId', 'minorName', 'parentId', 'parentName',
+          'linkCode', 'active', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.minorId)
+        && data.id == data.minorId
+        && isNonEmptyString(data.minorName, 80)
+        && isValidId(data.parentId)
+        && data.parentId != data.minorId
+        && isNonEmptyString(data.parentName, 80)
+        && isValidFamilyLinkCode(data.linkCode)
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Mutual-consent Trusted Circle link validator:
+    // status == 'accepted' strictly requires BOTH senderConsented and receiverConsented == true,
+    // and strictly blocks minor-to-minor links.
+    function isValidTrustedLink(data) {
+      return data.keys().hasAll([
+          'id', 'senderId', 'senderName', 'receiverId', 'receiverName',
+          'linkCode', 'relationshipLabel', 'status',
+          'senderConsented', 'receiverConsented', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'senderId', 'senderName', 'receiverId', 'receiverName',
+          'linkCode', 'relationshipLabel', 'status',
+          'senderConsented', 'receiverConsented',
+          'senderIsMinor', 'receiverIsMinor',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.senderId)
+        && isNonEmptyString(data.senderName, 80)
+        && isValidId(data.receiverId)
+        && data.senderId != data.receiverId
+        && isNonEmptyString(data.receiverName, 80)
+        && isValidFamilyLinkCode(data.linkCode)
+        && isNonEmptyString(data.relationshipLabel, 60)
+        && data.status in ['pending', 'accepted', 'declined']
+        && data.senderConsented is bool
+        && data.receiverConsented is bool
+        && (!('senderIsMinor' in data) || data.senderIsMinor is bool)
+        && (!('receiverIsMinor' in data) || data.receiverIsMinor is bool)
+        // Strict Minor-to-Minor block at schema layer
+        && !((('senderIsMinor' in data) && data.senderIsMinor == true) && (('receiverIsMinor' in data) && data.receiverIsMinor == true))
+        && (data.status != 'accepted' || (data.senderConsented == true && data.receiverConsented == true))
+        && (data.status != 'pending' || (data.senderConsented == true && data.receiverConsented == false))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Strictly ZERO GPS fields (no latitude, longitude, coords, or telemetry allowed)
+    function isValidFamilySafeCheckIn(data) {
+      return data.keys().hasAll([
+          'id', 'familyLinkId', 'minorId', 'minorName', 'parentId',
+          'destinationName', 'preset', 'checkedInAt', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'familyLinkId', 'trustedLinkId', 'minorId', 'minorName', 'parentId',
+          'recipientName', 'destinationName', 'preset', 'checkedInAt', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.familyLinkId)
+        && (!('trustedLinkId' in data) || isValidId(data.trustedLinkId))
+        && isValidId(data.minorId)
+        && isNonEmptyString(data.minorName, 80)
+        && isValidId(data.parentId)
+        && data.parentId != data.minorId
+        && isOptionalString(data, 'recipientName', 80)
+        && isNonEmptyString(data.destinationName, 80)
+        && data.preset in ['Hotel', 'School', 'Tuition', 'Sports Practice', 'Friend\'s House', 'Custom']
+        && isNonEmptyString(data.checkedInAt, 40)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidFamilyRoom(data) {
+      return data.keys().hasAll([
+          'id', 'parentId', 'parentName', 'minorId', 'minorName',
+          'linkCode', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'parentId', 'parentName', 'minorId', 'minorName',
+          'linkCode', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.parentId)
+        && isNonEmptyString(data.parentName, 80)
+        && isValidId(data.minorId)
+        && data.parentId != data.minorId
+        && isNonEmptyString(data.minorName, 80)
+        && isValidFamilyLinkCode(data.linkCode)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFamilyChatMessage(data) {
+      return data.keys().hasAll([
+          'id', 'roomId', 'parentId', 'minorId', 'senderId',
+          'senderName', 'senderRole', 'text', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'roomId', 'parentId', 'minorId', 'senderId',
+          'senderName', 'senderRole', 'text', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.roomId)
+        && isValidId(data.parentId)
+        && isValidId(data.minorId)
+        && data.parentId != data.minorId
+        && isValidId(data.senderId)
+        && isNonEmptyString(data.senderName, 80)
+        && data.senderRole in ['parent', 'minor']
+        && isNonEmptyString(data.text, 600)
+        && data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // COLLECTION RULES
+    // =========================================================================
+
+    // 1. Private User PII & Account Preferences (Strictly Owner or Admin)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isBootstrapAdmin();
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isVerifiedUser()
+        && isValidUserPrivateProfile(incoming())
+        && incoming().uid == userId
+        && (!('createdAt' in incoming()) || incoming().createdAt == request.time)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidUserPrivateProfile(incoming())
+        && incoming().uid == existing().uid
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId) && isVerifiedUser()
+            // Fail-closed permanent minor lock: once isMinor == true, a non-admin cannot unlock isMinor, set isVerifiedAdult, or generate a link code
+            && (!('isMinor' in existing()) || existing().isMinor == false
+              || (incoming().isMinor == true
+                && (!('isVerifiedAdult' in incoming()) || incoming().isVerifiedAdult == false)
+                && !('generatedTrustedLinkCode' in incoming())))
+            && affectedKeys().hasOnly([
+              'email', 'displayName', 'username', 'bio', 'homeCountry', 'dob',
+              'interests', 'profileVisibility', 'activeMode', 'baseCurrency',
+              'preferredLanguage', 'savedPlaceIds', 'followingIds', 'emergencyContacts',
+              'innerCircle', 'loyalty', 'missionPersona',
+              'isMinor', 'isVerifiedAdult', 'familyRole', 'parentEmailVerified', 'parentVerifiedEmail',
+              'linkedParentId', 'linkedFamilyCode', 'generatedTrustedLinkCode', 'updatedAt'
+            ]))
+          || isAdmin()
+        );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+      // 1a. Private Trips Subcollection
+      match /trips/{tripId} {
+        allow get, list: if isValidId(userId) && (isOwner(userId) || isBootstrapAdmin());
+        allow create: if isValidId(userId) && isValidId(tripId)
+          && isOwner(userId) && isVerifiedUser()
+          && isValidTrip(incoming())
+          && incoming().id == tripId
+          && incoming().ownerId == userId
+          && (!('createdAt' in incoming()) || incoming().createdAt == request.time)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(tripId)
+          && isValidTrip(incoming())
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+          && incoming().updatedAt == request.time
+          && isOwner(userId) && isVerifiedUser()
+          && affectedKeys().hasOnly([
+            'name', 'startingLocation', 'destinationId', 'departureDate', 'returnDate',
+            'travellers', 'purpose', 'budgetTier', 'budgetLimit', 'currency',
+            'interests', 'notes', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(tripId) && isOwner(userId) && isVerifiedUser();
+      }
+
+      // 1b. Private Itinerary Items Subcollection
+      match /itineraryItems/{itemId} {
+        allow get, list: if isValidId(userId) && (isOwner(userId) || isBootstrapAdmin());
+        allow create: if isValidId(userId) && isValidId(itemId)
+          && isOwner(userId) && isVerifiedUser()
+          && isValidItineraryItem(incoming())
+          && incoming().id == itemId
+          && incoming().ownerId == userId
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(itemId)
+          && isValidItineraryItem(incoming())
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().tripId == existing().tripId
+          && incoming().updatedAt == request.time
+          && isOwner(userId) && isVerifiedUser()
+          && affectedKeys().hasOnly([
+            'placeId', 'title', 'itemType', 'dayNumber', 'sortOrder', 'startTime',
+            'notes', 'latitude', 'longitude', 'source', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(itemId) && isOwner(userId) && isVerifiedUser();
+      }
+
+      // 1c. Private Trip Expenses Subcollection
+      match /expenses/{expenseId} {
+        allow get, list: if isValidId(userId) && (isOwner(userId) || isBootstrapAdmin());
+        allow create: if isValidId(userId) && isValidId(expenseId)
+          && isOwner(userId) && isVerifiedUser()
+          && isValidExpense(incoming())
+          && incoming().id == expenseId
+          && incoming().ownerId == userId
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(expenseId)
+          && isValidExpense(incoming())
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().tripId == existing().tripId
+          && incoming().updatedAt == request.time
+          && isOwner(userId) && isVerifiedUser()
+          && affectedKeys().hasOnly([
+            'title', 'category', 'amountOriginal', 'currencyOriginal',
+            'amountConverted', 'currencyBase', 'fxRateUsed', 'fxTimestamp',
+            'date', 'notes', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(expenseId) && isOwner(userId) && isVerifiedUser();
+      }
+
+      // 1e. Private Travel Journal Diary Entries Subcollection
+      match /journalEntries/{entryId} {
+        allow get, list: if isValidId(userId) && (isOwner(userId) || isBootstrapAdmin());
+        allow create: if isValidId(userId) && isValidId(entryId)
+          && isOwner(userId) && isVerifiedUser()
+          && isValidJournalEntry(incoming())
+          && incoming().id == entryId
+          && incoming().ownerId == userId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(entryId)
+          && isValidJournalEntry(incoming())
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().tripId == existing().tripId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isOwner(userId) && isVerifiedUser()
+          && affectedKeys().hasOnly([
+            'title', 'body', 'entryDate', 'locationNote', 'mood', 'photoCount', 'updatedAt',
+            'isResearchNote', 'researchEncrypted', 'saltBase64', 'ivBase64', 'ciphertextBase64'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(entryId) && isOwner(userId) && isVerifiedUser();
+      }
+
+      // 1f. Private AES-GCM-256 Encrypted Travel Time Capsules (Zero Plaintext, Immutable Once Sealed)
+      match /timeCapsules/{capsuleId} {
+        allow get, list: if isValidId(userId) && (isOwner(userId) || isBootstrapAdmin());
+        allow create: if isValidId(userId) && isValidId(capsuleId)
+          && isOwner(userId) && isVerifiedUser()
+          && isValidTimeCapsule(incoming())
+          && incoming().id == capsuleId
+          && incoming().ownerId == userId
+          && incoming().encrypted == true
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(capsuleId) && isOwner(userId) && isVerifiedUser();
+      }
+
+      // 1g. Private Smart Pre-Departure Checklist Tasks Subcollection
+      match /preDepartureTasks/{taskId} {
+        allow get, list: if isValidId(userId) && (isOwner(userId) || isBootstrapAdmin());
+        allow create: if isValidId(userId) && isValidId(taskId)
+          && isOwner(userId) && isVerifiedUser()
+          && isValidPreDepartureTask(incoming())
+          && incoming().id == taskId
+          && incoming().ownerId == userId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(taskId)
+          && isValidPreDepartureTask(incoming())
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().tripId == existing().tripId
+          && incoming().isDefault == existing().isDefault
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isOwner(userId) && isVerifiedUser()
+          && affectedKeys().hasOnly(['title', 'completed', 'sortOrder', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(taskId) && isOwner(userId) && isVerifiedUser();
+      }
+
+      // 1h. Private Smart Currency Rate Alerts Subcollection
+      match /currencyAlerts/{alertId} {
+        allow get, list: if isValidId(userId) && (isOwner(userId) || isBootstrapAdmin());
+        allow create: if isValidId(userId) && isValidId(alertId)
+          && isOwner(userId) && isVerifiedUser()
+          && isValidCurrencyAlert(incoming())
+          && incoming().id == alertId
+          && incoming().ownerId == userId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(alertId)
+          && isValidCurrencyAlert(incoming())
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isOwner(userId) && isVerifiedUser()
+          && affectedKeys().hasOnly(['fromCurrency', 'toCurrency', 'targetRate', 'active', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(alertId) && isOwner(userId) && isVerifiedUser();
+      }
+
+      // 1i. Private Zero-GPS Safety Check-In History Subcollection (timestamp + destination only)
+      match /safetyCheckIns/{checkInId} {
+        allow get, list: if isValidId(userId) && (isOwner(userId) || isBootstrapAdmin());
+        allow create: if isValidId(userId) && isValidId(checkInId)
+          && isOwner(userId) && isVerifiedUser()
+          && isValidSafetyCheckIn(incoming())
+          && incoming().id == checkInId
+          && incoming().ownerId == userId
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(checkInId) && isOwner(userId) && isVerifiedUser();
+      }
+
+      // 1d. Private Non-EHR $0.00 Healthcare Administrative Appointment Requests
+      match /appointmentRequests/{requestId} {
+        allow get, list: if isValidId(userId) && (isOwner(userId) || isBootstrapAdmin());
+        allow create: if isValidId(userId) && isValidId(requestId)
+          && isOwner(userId) && isVerifiedUser()
+          && isValidAppointmentRequest(incoming())
+          && incoming().id == requestId
+          && incoming().ownerId == userId
+          && incoming().status == 'Requested'
+          && incoming().feeUsd == 0
+          && incoming().requestedAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(requestId)
+          && isValidAppointmentRequest(incoming())
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().providerId == existing().providerId
+          && incoming().feeUsd == 0
+          && incoming().requestedAt == existing().requestedAt
+          && incoming().updatedAt == request.time
+          && (
+            (isOwner(userId) && isVerifiedUser()
+              && existing().status == 'Requested'
+              && incoming().status == 'Cancelled'
+              && affectedKeys().hasOnly(['status', 'updatedAt']))
+            || (isAdmin() && affectedKeys().hasOnly(['status', 'statusNote', 'reviewedAt', 'updatedAt']))
+          );
+        allow delete: if isValidId(userId) && isValidId(requestId) && isOwner(userId) && isVerifiedUser();
+      }
+    }
+
+    // 2. Public Non-PII Traveller Profiles (Minors Permanently Private)
+    match /publicProfiles/{userId} {
+      allow get: if isValidId(userId)
+        && isSignedIn()
+        && ((existing().isPublic == true && existing().isMinor == false)
+          || isOwner(userId)
+          || isAdmin());
+      allow list: if isSignedIn()
+        && ((existing().isPublic == true && existing().isMinor == false)
+          || existing().uid == request.auth.uid
+          || isBootstrapAdmin());
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isVerifiedUser()
+        && isValidPublicProfile(incoming())
+        && incoming().uid == userId
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidPublicProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && isOwner(userId) && isVerifiedUser()
+        && affectedKeys().hasOnly(['displayName', 'username', 'bio', 'roleLabel', 'isMinor', 'isPublic', 'updatedAt']);
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // 3. Free VOYEXA Traveller Community Feed
+    match /communityPosts/{postId} {
+      allow get, list: if isSignedIn();
+      allow create: if isValidId(postId)
+        && isVerifiedUser()
+        && isValidCommunityPost(incoming())
+        && incoming().id == postId
+        && incoming().authorId == request.auth.uid
+        && incoming().likes == 0
+        && incoming().reported == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(postId)
+        && isValidCommunityPost(incoming())
+        && incoming().id == existing().id
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action A: Author edits caption or hidden gem marker
+          (isOwner(existing().authorId) && isVerifiedUser()
+            && affectedKeys().hasOnly(['caption', 'isHiddenGem', 'updatedAt']))
+          // Action B: Verified user likes or unlikes (+/- 1 atomic bound)
+          || (isVerifiedUser()
+            && affectedKeys().hasOnly(['likes', 'updatedAt'])
+            && (incoming().likes == existing().likes + 1 || incoming().likes == existing().likes - 1))
+          // Action C: Verified user reports post for moderation review
+          || (isVerifiedUser()
+            && affectedKeys().hasOnly(['reported', 'updatedAt'])
+            && incoming().reported == true)
+          // Action D: Authorized admin dismisses or confirms report flag
+          || (isAdmin()
+            && affectedKeys().hasOnly(['reported', 'updatedAt']))
+        );
+      allow delete: if isValidId(postId)
+        && (isOwner(existing().authorId) || isAdmin());
+
+      // 3a. Community Post Comments
+      match /comments/{commentId} {
+        allow get, list: if isSignedIn();
+        allow create: if isValidId(postId) && isValidId(commentId)
+          && isVerifiedUser()
+          && exists(/databases/$(database)/documents/communityPosts/$(postId))
+          && isValidPostComment(incoming())
+          && incoming().id == commentId
+          && incoming().postId == postId
+          && incoming().authorId == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(postId) && isValidId(commentId)
+          && (isOwner(existing().authorId) || isAdmin());
+      }
+    }
+
+    // 4. Business & Tourism Service Provider Listings (Anti-Self-Verification)
+    match /businessListings/{listingId} {
+      allow get: if isValidId(listingId)
+        && isSignedIn()
+        && (existing().listingStatus == 'Published'
+          || existing().ownerId == request.auth.uid
+          || isAdmin());
+      allow list: if isSignedIn()
+        && (existing().listingStatus == 'Published'
+          || existing().ownerId == request.auth.uid
+          || isBootstrapAdmin());
+      allow create: if isValidId(listingId)
+        && isVerifiedUser()
+        && isValidBusinessListing(incoming())
+        && incoming().id == listingId
+        && incoming().ownerId == request.auth.uid
+        // Providers MUST start as Pending review & Partner-provided (cannot self-verify/publish)
+        && incoming().listingStatus == 'Pending review'
+        && incoming().infoSource == 'Partner-provided'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(listingId)
+        && isValidBusinessListing(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action A: Owner revises their own unpublished listing (remains Pending review)
+          (isOwner(existing().ownerId) && isVerifiedUser()
+            && existing().listingStatus != 'Published'
+            && incoming().listingStatus == 'Pending review'
+            && incoming().infoSource == 'Partner-provided'
+            && affectedKeys().hasOnly([
+              'name', 'category', 'description', 'address', 'website', 'openingHours', 'listingStatus', 'updatedAt'
+            ]))
+          // Action B: Authorized admin approves (Published) or rejects listing
+          || (isAdmin()
+            && affectedKeys().hasOnly(['listingStatus', 'reviewNote', 'updatedAt']))
+        );
+      allow delete: if isValidId(listingId)
+        && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    // 5. Independently Verified Healthcare Directory (Admin Write Only)
+    match /healthcareProviders/{providerId} {
+      allow get: if isValidId(providerId)
+        && isSignedIn()
+        && (existing().verificationStatus == 'Verified' || isAdmin());
+      allow list: if isSignedIn()
+        && (existing().verificationStatus == 'Verified' || isBootstrapAdmin());
+      allow create: if isValidId(providerId)
+        && isAdmin()
+        && isValidHealthcareProvider(incoming())
+        && incoming().id == providerId
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(providerId)
+        && isAdmin()
+        && isValidHealthcareProvider(incoming())
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && affectedKeys().hasOnly([
+          'name', 'providerType', 'destinationId', 'address', 'phone',
+          'website', 'specialties', 'latitude', 'longitude',
+          'verificationStatus', 'verificationAuthority', 'verificationNotes', 'verifiedAt',
+          'acceptsRequests', 'isSandboxEntry', 'updatedAt'
+        ]);
+      allow delete: if isValidId(providerId) && isAdmin();
+    }
+
+    // 6. Immutable Governance & Child-Safety Audit Log
+    match /moderationAudit/{entryId} {
+      allow get: if isValidId(entryId) && isAdmin();
+      allow list: if isBootstrapAdmin();
+      allow create: if isValidId(entryId)
+        && isValidModerationAudit(incoming())
+        && incoming().id == entryId
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (
+          isAdmin()
+          || (isVerifiedUser() && incoming().category == 'child_safety')
+        );
+      allow update, delete: if false;
+    }
+
+    // 7. Admin RBAC Registry
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isBootstrapAdmin();
+      allow create: if isValidId(adminUid)
+        && isAdmin()
+        && isValidAdminRecord(incoming())
+        && incoming().uid == adminUid
+        && incoming().grantedAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(adminUid) && isBootstrapAdmin();
+    }
+
+    // 8. Participant-Private Encrypted Messaging Rooms (Double-Layer Child Safety)
+    match /messageRooms/{roomId} {
+      allow get: if isValidId(roomId)
+        && isSignedIn()
+        && (request.auth.uid in existing().participantUids || isAdmin());
+      allow list: if isSignedIn()
+        && (request.auth.uid in existing().participantUids || isBootstrapAdmin());
+      allow create: if isValidId(roomId)
+        && isVerifiedUser()
+        && isValidMessageRoom(incoming())
+        && incoming().id == roomId
+        && incoming().creatorUid == request.auth.uid
+        && request.auth.uid in incoming().participantUids
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(roomId)
+        && isValidMessageRoom(incoming())
+        && incoming().id == existing().id
+        && incoming().creatorUid == existing().creatorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isVerifiedUser()
+        && request.auth.uid in existing().participantUids
+        && affectedKeys().hasOnly(['name', 'updatedAt']);
+      allow delete: if isValidId(roomId)
+        && (isOwner(existing().creatorUid) || isAdmin());
+
+      // 8a. AES-GCM-256 Encrypted Messages (Zero Plaintext Stored)
+      match /messages/{messageId} {
+        allow get: if isValidId(roomId) && isValidId(messageId)
+          && isSignedIn()
+          && (request.auth.uid in existing().participantUids || isAdmin());
+        allow list: if isValidId(roomId)
+          && isSignedIn()
+          && (request.auth.uid in existing().participantUids || isBootstrapAdmin());
+        allow create: if isValidId(roomId) && isValidId(messageId)
+          && isVerifiedUser()
+          && isValidEncryptedMessage(incoming())
+          && incoming().id == messageId
+          && incoming().roomId == roomId
+          && incoming().senderId == request.auth.uid
+          && incoming().encrypted == true
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/messageRooms/$(roomId))
+          && request.auth.uid in get(/databases/$(database)/documents/messageRooms/$(roomId)).data.participantUids
+          && incoming().participantUids == get(/databases/$(database)/documents/messageRooms/$(roomId)).data.participantUids
+          && !(get(/databases/$(database)/documents/messageRooms/$(roomId)).data.containsMinor
+            && get(/databases/$(database)/documents/messageRooms/$(roomId)).data.containsAdult);
+        allow update: if false;
+        allow delete: if isValidId(roomId) && isValidId(messageId)
+          && (isOwner(existing().senderId) || isAdmin());
+      }
+    }
+
+    // 9. Shared Group Trips & Real-Time Itinerary Co-Editing (Minor-Safe Cohort Isolation)
+    match /sharedTrips/{tripId} {
+      allow get: if isValidId(tripId)
+        && isSignedIn()
+        && (request.auth.uid in existing().memberUids || isAdmin());
+      allow list: if isSignedIn()
+        && (request.auth.uid in existing().memberUids || isBootstrapAdmin());
+      allow create: if isValidId(tripId)
+        && isVerifiedUser()
+        && isValidSharedTrip(incoming())
+        && incoming().id == tripId
+        && incoming().ownerId == request.auth.uid
+        && incoming().memberUids.size() == 1
+        && incoming().memberUids[0] == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (!exists(/databases/$(database)/documents/publicProfiles/$(request.auth.uid))
+          || get(/databases/$(database)/documents/publicProfiles/$(request.auth.uid)).data.isMinor == incoming().containsMinor);
+      allow update: if isValidId(tripId)
+        && isSignedIn()
+        && isValidSharedTrip(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().containsMinor == existing().containsMinor
+        && incoming().containsAdult == existing().containsAdult
+        && incoming().updatedAt == request.time
+        && (
+          // Action A1: Owner edits trip metadata or toggles/rotates invite code
+          (isOwner(existing().ownerId) && isVerifiedUser()
+            && affectedKeys().hasOnly([
+              'name', 'startingLocation', 'destinationId', 'departureDate', 'returnDate',
+              'travellers', 'purpose', 'budgetTier', 'budgetLimit', 'currency', 'interests',
+              'notes', 'inviteCode', 'inviteEnabled', 'updatedAt'
+            ]))
+          // Action A2: Owner adds one collaborator (strictly verified same adult/minor cohort)
+          || (isOwner(existing().ownerId) && isVerifiedUser()
+            && affectedKeys().hasOnly(['memberUids', 'memberNames', 'lastAddedMemberUid', 'updatedAt'])
+            && 'lastAddedMemberUid' in incoming()
+            && isValidId(incoming().lastAddedMemberUid)
+            && incoming().lastAddedMemberUid in incoming().memberUids
+            && !(incoming().lastAddedMemberUid in existing().memberUids)
+            && incoming().memberUids.size() == existing().memberUids.size() + 1
+            && incoming().memberUids.hasAll(existing().memberUids)
+            && exists(/databases/$(database)/documents/publicProfiles/$(incoming().lastAddedMemberUid))
+            && get(/databases/$(database)/documents/publicProfiles/$(incoming().lastAddedMemberUid)).data.isMinor == existing().containsMinor)
+          // Action A3: Owner removes one collaborator
+          || (isOwner(existing().ownerId) && isVerifiedUser()
+            && affectedKeys().hasOnly(['memberUids', 'memberNames', 'updatedAt'])
+            && incoming().memberUids.size() == existing().memberUids.size() - 1
+            && existing().memberUids.hasAll(incoming().memberUids)
+            && existing().ownerId in incoming().memberUids)
+          // Action B: Verified user joins via active secret invite code (strictly same adult/minor cohort)
+          || (isVerifiedUser()
+            && existing().inviteEnabled == true
+            && !(request.auth.uid in existing().memberUids)
+            && affectedKeys().hasOnly(['memberUids', 'memberNames', 'lastJoinedInviteCode', 'updatedAt'])
+            && incoming().lastJoinedInviteCode == existing().inviteCode
+            && incoming().memberUids.size() == existing().memberUids.size() + 1
+            && incoming().memberUids.hasAll(existing().memberUids)
+            && request.auth.uid in incoming().memberUids
+            && exists(/databases/$(database)/documents/tripInvites/$(existing().inviteCode))
+            && get(/databases/$(database)/documents/tripInvites/$(existing().inviteCode)).data.active == true
+            && get(/databases/$(database)/documents/tripInvites/$(existing().inviteCode)).data.tripId == tripId
+            && exists(/databases/$(database)/documents/publicProfiles/$(request.auth.uid))
+            && get(/databases/$(database)/documents/publicProfiles/$(request.auth.uid)).data.isMinor == existing().containsMinor)
+          // Action C: Collaborator leaves shared trip voluntarily
+          || (isVerifiedUser()
+            && !isOwner(existing().ownerId)
+            && request.auth.uid in existing().memberUids
+            && !(request.auth.uid in incoming().memberUids)
+            && incoming().memberUids.size() == existing().memberUids.size() - 1
+            && existing().memberUids.hasAll(incoming().memberUids)
+            && affectedKeys().hasOnly(['memberUids', 'memberNames', 'updatedAt']))
+          // Action D: Authorized admin governance override
+          || isAdmin()
+        );
+      allow delete: if isValidId(tripId)
+        && (isOwner(existing().ownerId) || isAdmin());
+
+      // 9a. Real-Time Co-Edited Itinerary Stops (Master Gate enforces parent membership)
+      match /itineraryItems/{itemId} {
+        allow get: if isValidId(tripId) && isValidId(itemId)
+          && isSignedIn()
+          && (request.auth.uid in existing().memberUids || isAdmin());
+        allow list: if isValidId(tripId)
+          && isSignedIn()
+          && (request.auth.uid in existing().memberUids || isBootstrapAdmin());
+        allow create: if isValidId(tripId) && isValidId(itemId)
+          && isVerifiedUser()
+          && isValidSharedItineraryItem(incoming())
+          && incoming().id == itemId
+          && incoming().tripId == tripId
+          && incoming().addedByUid == request.auth.uid
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/sharedTrips/$(tripId))
+          && request.auth.uid in get(/databases/$(database)/documents/sharedTrips/$(tripId)).data.memberUids
+          && incoming().memberUids == get(/databases/$(database)/documents/sharedTrips/$(tripId)).data.memberUids;
+        allow update: if isValidId(tripId) && isValidId(itemId)
+          && isSignedIn()
+          && isValidSharedItineraryItem(incoming())
+          && incoming().id == existing().id
+          && incoming().tripId == existing().tripId
+          && incoming().addedByUid == existing().addedByUid
+          && incoming().updatedAt == request.time
+          && (
+            (isVerifiedUser()
+              && exists(/databases/$(database)/documents/sharedTrips/$(tripId))
+              && request.auth.uid in get(/databases/$(database)/documents/sharedTrips/$(tripId)).data.memberUids
+              && incoming().memberUids == get(/databases/$(database)/documents/sharedTrips/$(tripId)).data.memberUids
+              && affectedKeys().hasOnly([
+                'placeId', 'title', 'itemType', 'dayNumber', 'sortOrder', 'startTime',
+                'notes', 'latitude', 'longitude', 'source', 'memberUids', 'updatedAt'
+              ]))
+            || isAdmin()
+          );
+        allow delete: if isValidId(tripId) && isValidId(itemId)
+          && isVerifiedUser()
+          && (
+            (exists(/databases/$(database)/documents/sharedTrips/$(tripId))
+              && request.auth.uid in get(/databases/$(database)/documents/sharedTrips/$(tripId)).data.memberUids)
+            || isAdmin()
+          );
+      }
+
+      // 9b. Real-Time Shared Group Trip Expenses (Master Gate enforces parent membership)
+      match /expenses/{expenseId} {
+        allow get: if isValidId(tripId) && isValidId(expenseId)
+          && isSignedIn()
+          && (request.auth.uid in existing().memberUids || isAdmin());
+        allow list: if isValidId(tripId)
+          && isSignedIn()
+          && (request.auth.uid in existing().memberUids || isBootstrapAdmin());
+        allow create: if isValidId(tripId) && isValidId(expenseId)
+          && isVerifiedUser()
+          && isValidSharedExpense(incoming())
+          && incoming().id == expenseId
+          && incoming().tripId == tripId
+          && incoming().paidByUid == request.auth.uid
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/sharedTrips/$(tripId))
+          && request.auth.uid in get(/databases/$(database)/documents/sharedTrips/$(tripId)).data.memberUids
+          && incoming().memberUids == get(/databases/$(database)/documents/sharedTrips/$(tripId)).data.memberUids;
+        allow update: if isValidId(tripId) && isValidId(expenseId)
+          && isSignedIn()
+          && isValidSharedExpense(incoming())
+          && incoming().id == existing().id
+          && incoming().tripId == existing().tripId
+          && incoming().paidByUid == existing().paidByUid
+          && incoming().updatedAt == request.time
+          && (
+            // Action A: Trip owner synchronizes updated collaborator membership list
+            (isVerifiedUser()
+              && exists(/databases/$(database)/documents/sharedTrips/$(tripId))
+              && get(/databases/$(database)/documents/sharedTrips/$(tripId)).data.ownerId == request.auth.uid
+              && incoming().memberUids == get(/databases/$(database)/documents/sharedTrips/$(tripId)).data.memberUids
+              && affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+            // Action B: Expense payer edits their own expense entry
+            || (isVerifiedUser()
+              && isOwner(existing().paidByUid)
+              && exists(/databases/$(database)/documents/sharedTrips/$(tripId))
+              && request.auth.uid in get(/databases/$(database)/documents/sharedTrips/$(tripId)).data.memberUids
+              && incoming().memberUids == get(/databases/$(database)/documents/sharedTrips/$(tripId)).data.memberUids
+              && affectedKeys().hasOnly([
+                'title', 'category', 'amountOriginal', 'currencyOriginal', 'amountConverted',
+                'currencyBase', 'fxRateUsed', 'fxTimestamp', 'date', 'notes', 'memberUids', 'updatedAt'
+              ]))
+            || isAdmin()
+          );
+        allow delete: if isValidId(tripId) && isValidId(expenseId)
+          && isVerifiedUser()
+          && (
+            (exists(/databases/$(database)/documents/sharedTrips/$(tripId))
+              && ((isOwner(existing().paidByUid)
+                  && request.auth.uid in get(/databases/$(database)/documents/sharedTrips/$(tripId)).data.memberUids)
+                || get(/databases/$(database)/documents/sharedTrips/$(tripId)).data.ownerId == request.auth.uid))
+            || isAdmin()
+          );
+      }
+
+      // 9c. Real-Time Shared Group Trip Proposed Stops & Voting (Master Gate + Minor-Safe Cohort Isolation)
+      match /proposedStops/{stopId} {
+        allow get: if isValidId(tripId) && isValidId(stopId)
+          && isSignedIn()
+          && (request.auth.uid in existing().memberUids || isAdmin());
+        allow list: if isValidId(tripId)
+          && isSignedIn()
+          && (request.auth.uid in existing().memberUids || isBootstrapAdmin());
+        allow create: if isValidId(tripId) && isValidId(stopId)
+          && isVerifiedUser()
+          && isValidSharedProposedStop(incoming())
+          && incoming().id == stopId
+          && incoming().tripId == tripId
+          && incoming().proposedByUid == request.auth.uid
+          && incoming().downvoterUids.size() == 0
+          && (incoming().upvoterUids.size() == 0
+            || (incoming().upvoterUids.size() == 1 && incoming().upvoterUids[0] == request.auth.uid))
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/sharedTrips/$(tripId))
+          && request.auth.uid in get(/databases/$(database)/documents/sharedTrips/$(tripId)).data.memberUids
+          && incoming().memberUids == get(/databases/$(database)/documents/sharedTrips/$(tripId)).data.memberUids
+          && !(get(/databases/$(database)/documents/sharedTrips/$(tripId)).data.containsMinor
+            && get(/databases/$(database)/documents/sharedTrips/$(tripId)).data.containsAdult);
+        allow update: if isValidId(tripId) && isValidId(stopId)
+          && isSignedIn()
+          && isValidSharedProposedStop(incoming())
+          && incoming().id == existing().id
+          && incoming().tripId == existing().tripId
+          && incoming().proposedByUid == existing().proposedByUid
+          && incoming().proposedByName == existing().proposedByName
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action A: Trip owner reconciles collaborator memberUids list
+            (isVerifiedUser()
+              && exists(/databases/$(database)/documents/sharedTrips/$(tripId))
+              && get(/databases/$(database)/documents/sharedTrips/$(tripId)).data.ownerId == request.auth.uid
+              && incoming().memberUids == get(/databases/$(database)/documents/sharedTrips/$(tripId)).data.memberUids
+              && affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+            // Action B: Active same-cohort group member casts or toggles their vote (cannot simultaneously upvote and downvote)
+            || (isVerifiedUser()
+              && exists(/databases/$(database)/documents/sharedTrips/$(tripId))
+              && request.auth.uid in get(/databases/$(database)/documents/sharedTrips/$(tripId)).data.memberUids
+              && incoming().memberUids == get(/databases/$(database)/documents/sharedTrips/$(tripId)).data.memberUids
+              && !(get(/databases/$(database)/documents/sharedTrips/$(tripId)).data.containsMinor
+                && get(/databases/$(database)/documents/sharedTrips/$(tripId)).data.containsAdult)
+              && !(request.auth.uid in incoming().upvoterUids && request.auth.uid in incoming().downvoterUids)
+              && affectedKeys().hasOnly(['upvoterUids', 'downvoterUids', 'memberUids', 'updatedAt']))
+            || isAdmin()
+          );
+        allow delete: if isValidId(tripId) && isValidId(stopId)
+          && isVerifiedUser()
+          && (
+            (exists(/databases/$(database)/documents/sharedTrips/$(tripId))
+              && ((isOwner(existing().proposedByUid)
+                  && request.auth.uid in get(/databases/$(database)/documents/sharedTrips/$(tripId)).data.memberUids)
+                || get(/databases/$(database)/documents/sharedTrips/$(tripId)).data.ownerId == request.auth.uid))
+            || isAdmin()
+          );
+      }
+    }
+
+    // 10. Non-Listable Secret Group Trip Invite Codes (Zero PII)
+    match /tripInvites/{inviteCode} {
+      allow get: if isValidInviteCode(inviteCode)
+        && isSignedIn()
+        && (resource == null || existing().active == true || existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isBootstrapAdmin();
+      allow create: if isValidInviteCode(inviteCode)
+        && isVerifiedUser()
+        && isValidTripInvite(incoming())
+        && incoming().inviteCode == inviteCode
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidInviteCode(inviteCode)
+        && isSignedIn()
+        && isValidTripInvite(incoming())
+        && incoming().inviteCode == existing().inviteCode
+        && incoming().tripId == existing().tripId
+        && incoming().ownerId == existing().ownerId
+        && incoming().containsMinor == existing().containsMinor
+        && incoming().containsAdult == existing().containsAdult
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(existing().ownerId) && isVerifiedUser()
+            && affectedKeys().hasOnly(['tripName', 'active', 'updatedAt']))
+          || isAdmin()
+        );
+      allow delete: if isValidInviteCode(inviteCode)
+        && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    // 11. Owner-Private & Admin-Reviewable $0.00 Non-EHR Healthcare Appointment Requests (Stage 3C)
+    match /appointmentRequests/{requestId} {
+      allow get: if isValidId(requestId)
+        && isSignedIn()
+        && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn()
+        && (existing().ownerId == request.auth.uid || isBootstrapAdmin());
+      allow create: if isValidId(requestId)
+        && isVerifiedUser()
+        && isValidAppointmentRequest(incoming())
+        && incoming().id == requestId
+        && incoming().ownerId == request.auth.uid
+        && incoming().status == 'Requested'
+        && incoming().feeUsd == 0
+        && !('statusNote' in incoming())
+        && !('reviewedAt' in incoming())
+        && incoming().requestedAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/healthcareProviders/$(incoming().providerId))
+        && get(/databases/$(database)/documents/healthcareProviders/$(incoming().providerId)).data.verificationStatus == 'Verified'
+        && get(/databases/$(database)/documents/healthcareProviders/$(incoming().providerId)).data.acceptsRequests == true;
+      allow update: if isValidId(requestId)
+        && isSignedIn()
+        && isValidAppointmentRequest(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().providerId == existing().providerId
+        && incoming().providerName == existing().providerName
+        && incoming().requesterName == existing().requesterName
+        && incoming().contactPhone == existing().contactPhone
+        && incoming().preferredDate == existing().preferredDate
+        && incoming().preferredTime == existing().preferredTime
+        && incoming().visitType == existing().visitType
+        && incoming().feeUsd == 0
+        && incoming().requestedAt == existing().requestedAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action A: Patient cancels their own still-open request (terminal states locked for non-admins)
+          (isOwner(existing().ownerId) && isVerifiedUser()
+            && existing().status == 'Requested'
+            && incoming().status == 'Cancelled'
+            && affectedKeys().hasOnly(['status', 'updatedAt']))
+          // Action B: Verified admin updates administrative lifecycle status & optional non-EHR review note
+          || (isAdmin()
+            && affectedKeys().hasOnly(['status', 'statusNote', 'reviewedAt', 'updatedAt']))
+        );
+      allow delete: if isValidId(requestId)
+        && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    // 12. Commercial Partner Booking Requests (Stage 6A — Owner-Private Reads, Admin-Only Writes Until DEC-17)
+    match /bookingRequests/{requestId} {
+      allow get: if isValidId(requestId)
+        && isSignedIn()
+        && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn()
+        && (existing().ownerId == request.auth.uid || isBootstrapAdmin());
+      allow create: if isValidId(requestId)
+        && isAdmin()
+        && isValidBookingRequest(incoming())
+        && incoming().id == requestId
+        && incoming().commissionPercent == 0
+        && incoming().chargedUsd == 0
+        && incoming().isSandboxSimulation == true
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(requestId)
+        && isAdmin()
+        && isValidBookingRequest(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().tripId == existing().tripId
+        && incoming().placeId == existing().placeId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isValidId(requestId)
+        && isAdmin();
+    }
+
+    // 13. VOYEXA Pro & Partner SaaS Subscriptions (Stage 6A — Owner-Private Reads, Admin-Only Writes Until DEC-17)
+    match /subscriptions/{subscriptionId} {
+      allow get: if isValidId(subscriptionId)
+        && isSignedIn()
+        && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn()
+        && (existing().ownerId == request.auth.uid || isBootstrapAdmin());
+      allow create: if isValidId(subscriptionId)
+        && isAdmin()
+        && isValidSubscription(incoming())
+        && incoming().id == subscriptionId
+        && incoming().chargedUsd == 0
+        && incoming().dec17Approved == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(subscriptionId)
+        && isAdmin()
+        && isValidSubscription(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && affectedKeys().hasOnly(['tier', 'status', 'monthlyPriceUsd', 'updatedAt']);
+      allow delete: if isValidId(subscriptionId)
+        && isAdmin();
+    }
+
+    // 14. Free VOYEXA Community — Google Play Store Ratings & Reviews
+    match /playStoreRatings/{ratingId} {
+      allow get, list: if isSignedIn();
+      allow create: if isValidId(ratingId)
+        && isVerifiedUser()
+        && isValidPlayStoreRating(incoming())
+        && incoming().id == ratingId
+        && incoming().authorId == request.auth.uid
+        && incoming().helpfulCount == 0
+        && incoming().reported == false
+        && (
+          incoming().verificationSource in ['Play Store Community Share', 'Sandbox Play Webhook']
+          || isAdmin()
+        )
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(ratingId)
+        && isValidPlayStoreRating(incoming())
+        && incoming().id == existing().id
+        && incoming().authorId == existing().authorId
+        && incoming().playStoreReviewId == existing().playStoreReviewId
+        && incoming().verificationSource == existing().verificationSource
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action A: Author edits their own review details or feed-share flag
+          (isOwner(existing().authorId) && isVerifiedUser()
+            && affectedKeys().hasOnly(['starRating', 'title', 'comment', 'sharedToFeed', 'updatedAt']))
+          // Action B: Verified user upvotes or removes helpful vote (+/- 1 atomic bound)
+          || (isVerifiedUser()
+            && affectedKeys().hasOnly(['helpfulCount', 'updatedAt'])
+            && (incoming().helpfulCount == existing().helpfulCount + 1
+              || incoming().helpfulCount == existing().helpfulCount - 1))
+          // Action C: Verified user reports review for moderation
+          || (isVerifiedUser()
+            && affectedKeys().hasOnly(['reported', 'updatedAt'])
+            && incoming().reported == true)
+          // Action D: Authorized admin moderates report flag
+          || (isAdmin()
+            && affectedKeys().hasOnly(['reported', 'updatedAt']))
+        );
+      allow delete: if isValidId(ratingId)
+        && (isOwner(existing().authorId) || isAdmin());
+    }
+
+    // 15. Family Circle Links — Single-Parent Binding (Keyed strictly by minorId)
+    match /familyLinks/{minorId} {
+      allow get: if isValidId(minorId)
+        && isSignedIn()
+        && (request.auth.uid == minorId
+          || existing().parentId == request.auth.uid
+          || isAdmin());
+      allow list: if isSignedIn()
+        && (existing().minorId == request.auth.uid
+          || existing().parentId == request.auth.uid
+          || isBootstrapAdmin());
+      // Single-parent invariant: document ID is minorId & cannot overwrite an existing link
+      allow create: if isValidId(minorId)
+        && isVerifiedUser()
+        && isValidFamilyLink(incoming())
+        && incoming().id == minorId
+        && incoming().minorId == minorId
+        && minorId == request.auth.uid
+        && incoming().parentId != request.auth.uid
+        && incoming().active == true
+        && !exists(/databases/$(database)/documents/familyLinks/$(minorId))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      // Immutable parentId, minorId, and linkCode prevent switching parents without revoking
+      allow update: if isValidId(minorId)
+        && isValidFamilyLink(incoming())
+        && incoming().id == existing().id
+        && incoming().minorId == existing().minorId
+        && incoming().parentId == existing().parentId
+        && incoming().linkCode == existing().linkCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().parentId == request.auth.uid || isAdmin())
+        && affectedKeys().hasOnly(['active', 'minorName', 'parentName', 'updatedAt']);
+      allow delete: if isValidId(minorId)
+        && (existing().parentId == request.auth.uid || isAdmin());
+    }
+
+    // 15b. Mutual-Consent Trusted Circle Links (Both senderId & receiverId must consent)
+    match /trustedLinks/{linkId} {
+      allow get: if isValidId(linkId)
+        && isSignedIn()
+        && (existing().senderId == request.auth.uid
+          || existing().receiverId == request.auth.uid
+          || isAdmin());
+      allow list: if isSignedIn()
+        && (existing().senderId == request.auth.uid
+          || existing().receiverId == request.auth.uid
+          || isBootstrapAdmin());
+      // Step 1: ONLY a verified adult (isVerifiedAdult == true && isMinor == false) can create a PENDING /trustedLinks request
+      // Fail-closed: Minors (isMinor == true) and unverified accounts are strictly rejected even if they bypass the UI
+      allow create: if isValidId(linkId)
+        && isVerifiedUser()
+        && isValidTrustedLink(incoming())
+        && incoming().id == linkId
+        && incoming().senderId == request.auth.uid
+        && incoming().receiverId != request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().senderConsented == true
+        && incoming().receiverConsented == false
+        && (!('senderIsMinor' in incoming()) || incoming().senderIsMinor == false)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isVerifiedAdultAccount(request.auth.uid);
+      // Step 2: ONLY receiverId can Accept (mutual consent) or Decline a pending request
+      allow update: if isValidId(linkId)
+        && isVerifiedUser()
+        && isValidTrustedLink(incoming())
+        && incoming().id == existing().id
+        && incoming().senderId == existing().senderId
+        && incoming().senderName == existing().senderName
+        && incoming().receiverId == existing().receiverId
+        && incoming().receiverName == existing().receiverName
+        && incoming().linkCode == existing().linkCode
+        && incoming().relationshipLabel == existing().relationshipLabel
+        && incoming().senderConsented == existing().senderConsented
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().receiverId == request.auth.uid
+        && existing().status == 'pending'
+        && (
+          (incoming().status == 'accepted'
+            && incoming().senderConsented == true
+            && incoming().receiverConsented == true)
+          || (incoming().status == 'declined'
+            && incoming().receiverConsented == false)
+        )
+        && affectedKeys().hasOnly(['status', 'receiverConsented', 'updatedAt']);
+      // Either consented party can disconnect/revoke at any time
+      allow delete: if isValidId(linkId)
+        && (existing().senderId == request.auth.uid
+          || existing().receiverId == request.auth.uid
+          || isAdmin());
+    }
+
+    // 16. Trusted Circle Dual-Role Safe Arrival Check-Ins — Strictly Zero Continuous GPS Tracking
+    match /safeCheckIns/{checkInId} {
+      allow get: if isValidId(checkInId)
+        && isSignedIn()
+        && (existing().minorId == request.auth.uid
+          || existing().parentId == request.auth.uid
+          || isAdmin());
+      allow list: if isSignedIn()
+        && (existing().minorId == request.auth.uid
+          || existing().parentId == request.auth.uid
+          || isBootstrapAdmin());
+      allow create: if isValidId(checkInId)
+        && isVerifiedUser()
+        && isValidFamilySafeCheckIn(incoming())
+        && incoming().id == checkInId
+        && incoming().minorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && (
+          // Path A: Minor -> Verified Guardian via /familyLinks/{minorId}
+          (incoming().familyLinkId == request.auth.uid
+            && exists(/databases/$(database)/documents/familyLinks/$(request.auth.uid))
+            && get(/databases/$(database)/documents/familyLinks/$(request.auth.uid)).data.parentId == incoming().parentId
+            && get(/databases/$(database)/documents/familyLinks/$(request.auth.uid)).data.active == true)
+          // Path B: Dual-Role Safe Arrival between ANY two mutually accepted /trustedLinks/{linkId} members
+          || ('trustedLinkId' in incoming()
+            && exists(/databases/$(database)/documents/trustedLinks/$(incoming().trustedLinkId))
+            && get(/databases/$(database)/documents/trustedLinks/$(incoming().trustedLinkId)).data.status == 'accepted'
+            && get(/databases/$(database)/documents/trustedLinks/$(incoming().trustedLinkId)).data.senderConsented == true
+            && get(/databases/$(database)/documents/trustedLinks/$(incoming().trustedLinkId)).data.receiverConsented == true
+            && (
+              (get(/databases/$(database)/documents/trustedLinks/$(incoming().trustedLinkId)).data.senderId == request.auth.uid
+                && get(/databases/$(database)/documents/trustedLinks/$(incoming().trustedLinkId)).data.receiverId == incoming().parentId)
+              || (get(/databases/$(database)/documents/trustedLinks/$(incoming().trustedLinkId)).data.receiverId == request.auth.uid
+                && get(/databases/$(database)/documents/trustedLinks/$(incoming().trustedLinkId)).data.senderId == incoming().parentId)
+            ))
+        );
+      allow update: if false;
+      allow delete: if isValidId(checkInId)
+        && (existing().minorId == request.auth.uid
+          || existing().parentId == request.auth.uid
+          || isAdmin());
+    }
+
+    // 17. Family-Only Messaging Rooms — Verified Parent <-> Linked Minor ONLY
+    // Note: Global Adult-to-Minor messaging in /messageRooms remains strictly blocked.
+    match /familyRooms/{roomId} {
+      allow get: if isValidId(roomId)
+        && isSignedIn()
+        && (existing().parentId == request.auth.uid
+          || existing().minorId == request.auth.uid
+          || isAdmin());
+      allow list: if isSignedIn()
+        && (existing().parentId == request.auth.uid
+          || existing().minorId == request.auth.uid
+          || isBootstrapAdmin());
+      allow create: if isValidId(roomId)
+        && isVerifiedUser()
+        && isValidFamilyRoom(incoming())
+        && incoming().id == roomId
+        && (request.auth.uid == incoming().parentId || request.auth.uid == incoming().minorId)
+        && exists(/databases/$(database)/documents/familyLinks/$(incoming().minorId))
+        && get(/databases/$(database)/documents/familyLinks/$(incoming().minorId)).data.parentId == incoming().parentId
+        && get(/databases/$(database)/documents/familyLinks/$(incoming().minorId)).data.active == true
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(roomId)
+        && isVerifiedUser()
+        && isValidFamilyRoom(incoming())
+        && incoming().id == existing().id
+        && incoming().parentId == existing().parentId
+        && incoming().minorId == existing().minorId
+        && incoming().linkCode == existing().linkCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (request.auth.uid == existing().parentId || request.auth.uid == existing().minorId)
+        && exists(/databases/$(database)/documents/familyLinks/$(existing().minorId))
+        && get(/databases/$(database)/documents/familyLinks/$(existing().minorId)).data.parentId == existing().parentId
+        && get(/databases/$(database)/documents/familyLinks/$(existing().minorId)).data.active == true
+        && affectedKeys().hasOnly(['updatedAt']);
+      allow delete: if isValidId(roomId)
+        && (existing().parentId == request.auth.uid || isAdmin());
+
+      // 17a. Verified Family Room Messages (Parent <-> Linked Minor Only)
+      match /messages/{messageId} {
+        allow get: if isValidId(roomId) && isValidId(messageId)
+          && isSignedIn()
+          && (existing().parentId == request.auth.uid
+            || existing().minorId == request.auth.uid
+            || isAdmin());
+        allow list: if isValidId(roomId)
+          && isSignedIn()
+          && (existing().parentId == request.auth.uid
+            || existing().minorId == request.auth.uid
+            || isBootstrapAdmin());
+        allow create: if isValidId(roomId) && isValidId(messageId)
+          && isVerifiedUser()
+          && isValidFamilyChatMessage(incoming())
+          && incoming().id == messageId
+          && incoming().roomId == roomId
+          && incoming().senderId == request.auth.uid
+          && exists(/databases/$(database)/documents/familyRooms/$(roomId))
+          && get(/databases/$(database)/documents/familyRooms/$(roomId)).data.parentId == incoming().parentId
+          && get(/databases/$(database)/documents/familyRooms/$(roomId)).data.minorId == incoming().minorId
+          && exists(/databases/$(database)/documents/familyLinks/$(incoming().minorId))
+          && get(/databases/$(database)/documents/familyLinks/$(incoming().minorId)).data.parentId == incoming().parentId
+          && get(/databases/$(database)/documents/familyLinks/$(incoming().minorId)).data.active == true
+          && (
+            (incoming().senderRole == 'parent' && request.auth.uid == incoming().parentId)
+            || (incoming().senderRole == 'minor' && request.auth.uid == incoming().minorId)
+          )
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(roomId) && isValidId(messageId)
+          && (existing().senderId == request.auth.uid
+            || existing().parentId == request.auth.uid
+            || isAdmin());
+      }
+    }
+  }
+}
