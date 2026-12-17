@@ -68,7 +68,7 @@ test('Netlify Function adapter exports Express app without listening and handles
 
 test('netlify.toml configures build, functions bundler, /api/* redirect, and keeps GEMINI_API_KEY server-only', () => {
   const toml = fs.readFileSync(path.join(ROOT, 'netlify.toml'), 'utf8');
-  assert.ok(toml.includes('command = "npm install && npm run build"'));
+  assert.ok(toml.includes('command = "npm install --legacy-peer-deps && npm run build"'));
   assert.ok(toml.includes('publish = "dist"'));
   assert.ok(toml.includes('external_node_modules = ["express"]'));
   assert.ok(toml.includes('node_bundler = "esbuild"'));
