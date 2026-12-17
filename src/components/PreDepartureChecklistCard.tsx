@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   CheckSquare,
   Plus,
   RotateCcw,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   computeChecklistProgress,
@@ -121,7 +123,11 @@ interface PreDepartureChecklistPanelProps {
   onAddTask: (tripId: string, title: string) => void;
   onDeleteTask: (taskId: string) => void;
   onSeedDefaultTasks: (tripId: string) => void;
+  onClearTasks?: (tripId: string) => void;
+  onResetTasks?: (tripId: string) => void;
 }
+
+type ChecklistConfirmAction = 'clear' | 'reset';
 
 export const PreDepartureChecklistPanel: React.FC<PreDepartureChecklistPanelProps> = ({
   trip,
@@ -131,9 +137,13 @@ export const PreDepartureChecklistPanel: React.FC<PreDepartureChecklistPanelProp
   onAddTask,
   onDeleteTask,
   onSeedDefaultTasks,
+  onClearTasks,
+  onResetTasks,
 }) => {
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [recentlyCheckedIds, setRecentlyCheckedIds] = useState<Record<string, boolean>>({});
+  const [pendingConfirmAction, setPendingConfirmAction] =
+    useState<ChecklistConfirmAction | null>(null);
   const animationTimersRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
@@ -143,12 +153,33 @@ export const PreDepartureChecklistPanel: React.FC<PreDepartureChecklistPanelProp
     };
   }, []);
 
+  useEffect(() => {
+    if (!pendingConfirmAction) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setPendingConfirmAction(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [pendingConfirmAction]);
+
   const tripTasks = useMemo(
     () =>
       tasks
         .filter((t) => t.tripId === trip.id)
         .sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt)),
     [tasks, trip.id]
+  );
+
+  const completedCount = useMemo(
+    () => tripTasks.filter((t) => t.completed).length,
+    [tripTasks]
+  );
+
+  const customTaskCount = useMemo(
+    () => tripTasks.filter((t) => !t.isDefault).length,
+    [tripTasks]
   );
 
   const handleToggleWithAnimation = (task: PreDepartureTask) => {
@@ -186,6 +217,25 @@ export const PreDepartureChecklistPanel: React.FC<PreDepartureChecklistPanelProp
     if (!trimmed) return;
     onAddTask(trip.id, trimmed);
     setNewTaskTitle('');
+  };
+
+  const handleConfirmChecklistAction = () => {
+    if (!pendingConfirmAction) return;
+    if (pendingConfirmAction === 'clear') {
+      if (onClearTasks) {
+        onClearTasks(trip.id);
+      } else {
+        tripTasks.forEach((task) => onDeleteTask(task.id));
+      }
+    } else if (pendingConfirmAction === 'reset') {
+      if (onResetTasks) {
+        onResetTasks(trip.id);
+      } else {
+        tripTasks.forEach((task) => onDeleteTask(task.id));
+        onSeedDefaultTasks(trip.id);
+      }
+    }
+    setPendingConfirmAction(null);
   };
 
   return (
@@ -240,6 +290,33 @@ export const PreDepartureChecklistPanel: React.FC<PreDepartureChecklistPanelProp
 
       {/* Task List */}
       <div className="voyexa-royal-card overflow-hidden rounded-2xl">
+        {tripTasks.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-4 py-3 dark:border-[#1E3A63] dark:bg-[#0B1F3B]/55 sm:px-5">
+            <p className="font-mono text-xs font-semibold tabular-nums text-slate-600 dark:text-slate-300">
+              {tripTasks.length} {tripTasks.length === 1 ? 'item' : 'items'} · {completedCount}{' '}
+              completed
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingConfirmAction('reset')}
+                className="voyexa-tap inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0B1F3B] transition-all hover:border-[#00D4FF]/60 hover:bg-[#00D4FF]/10 active:scale-95 dark:border-[#1E3A63] dark:bg-[#0E2444] dark:text-[#F5F7FA] dark:hover:border-[#00D4FF]/50 dark:hover:bg-[#143058]"
+              >
+                <RotateCcw className="h-3.5 w-3.5 text-[#0284C7] dark:text-[#00D4FF]" />
+                Reset Checklist
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingConfirmAction('clear')}
+                className="voyexa-tap inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl border border-red-200 bg-red-50/80 px-3.5 py-2 text-xs font-semibold text-red-700 transition-all hover:border-red-300 hover:bg-red-100 active:scale-95 dark:border-red-500/35 dark:bg-red-950/35 dark:text-red-300 dark:hover:bg-red-950/55"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Clear All
+              </button>
+            </div>
+          </div>
+        )}
+
         {tripTasks.length === 0 ? (
           <div className="px-6 py-12 text-center">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#0B1F3B] text-[#00D4FF]">
@@ -335,6 +412,145 @@ export const PreDepartureChecklistPanel: React.FC<PreDepartureChecklistPanelProp
           </ul>
         )}
       </div>
+
+      {/* Confirmation Dialog before Clearing or Resetting Checklist Items */}
+      {pendingConfirmAction && (
+        <div
+          className="voyexa-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-[#0B1F3B]/80 p-4 backdrop-blur-md"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="pre-departure-confirm-title"
+          aria-describedby="pre-departure-confirm-desc"
+          onClick={() => setPendingConfirmAction(null)}
+        >
+          <div
+            className="voyexa-modal-panel relative w-full max-w-md overflow-hidden rounded-3xl border border-slate-200/80 bg-white p-6 text-[#0B1F3B] shadow-2xl dark:border-[#00D4FF]/25 dark:bg-[#0E2444] dark:text-[#F5F7FA]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div
+                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${
+                    pendingConfirmAction === 'clear'
+                      ? 'bg-red-100 text-red-600 dark:bg-red-950/60 dark:text-red-400'
+                      : 'bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
+                  }`}
+                >
+                  <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-[#0284C7] dark:text-[#00D4FF]">
+                    PRE-DEPARTURE CHECKLIST
+                  </p>
+                  <h4
+                    id="pre-departure-confirm-title"
+                    className="mt-0.5 font-display text-lg font-bold text-[#0B1F3B] dark:text-[#F5F7FA]"
+                  >
+                    {pendingConfirmAction === 'clear'
+                      ? 'Clear All Checklist Items?'
+                      : 'Reset Pre-Departure Checklist?'}
+                  </h4>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setPendingConfirmAction(null)}
+                aria-label="Close confirmation dialog"
+                className="voyexa-tap inline-flex min-h-[44px] min-w-[44px] shrink-0 touch-manipulation items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-slate-100 hover:text-[#0B1F3B] active:scale-95 dark:hover:bg-white/10 dark:hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <p
+              id="pre-departure-confirm-desc"
+              className="mt-4 text-sm leading-relaxed text-slate-600 dark:text-slate-300"
+            >
+              {pendingConfirmAction === 'clear' ? (
+                <>
+                  This will remove all{' '}
+                  <span className="font-mono font-semibold tabular-nums text-[#0B1F3B] dark:text-white">
+                    {tripTasks.length}
+                  </span>{' '}
+                  pre-departure checklist {tripTasks.length === 1 ? 'item' : 'items'}
+                  {completedCount > 0 ? (
+                    <>
+                      {' '}
+                      (including{' '}
+                      <span className="font-mono font-semibold tabular-nums text-[#0B1F3B] dark:text-white">
+                        {completedCount}
+                      </span>{' '}
+                      completed)
+                    </>
+                  ) : null}{' '}
+                  for <span className="font-semibold text-[#0B1F3B] dark:text-white">{trip.name}</span>. You
+                  can restore the 6 default tasks anytime, but custom items will be deleted.
+                </>
+              ) : (
+                <>
+                  This will reset your checklist for{' '}
+                  <span className="font-semibold text-[#0B1F3B] dark:text-white">{trip.name}</span> back to
+                  the 6 default unchecked essential tasks
+                  {completedCount > 0 || customTaskCount > 0 ? (
+                    <>
+                      , clearing{' '}
+                      <span className="font-mono font-semibold tabular-nums text-[#0B1F3B] dark:text-white">
+                        {completedCount}
+                      </span>{' '}
+                      completed {completedCount === 1 ? 'check' : 'checks'}
+                      {customTaskCount > 0 ? (
+                        <>
+                          {' '}
+                          and removing{' '}
+                          <span className="font-mono font-semibold tabular-nums text-[#0B1F3B] dark:text-white">
+                            {customTaskCount}
+                          </span>{' '}
+                          custom {customTaskCount === 1 ? 'task' : 'tasks'}
+                        </>
+                      ) : null}
+                    </>
+                  ) : null}
+                  .
+                </>
+              )}
+            </p>
+
+            <div className="mt-6 flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setPendingConfirmAction(null)}
+                className="voyexa-tap inline-flex min-h-[44px] touch-manipulation items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#0B1F3B] transition-all hover:bg-slate-50 active:scale-95 dark:border-[#1E3A63] dark:bg-[#0B1F3B] dark:text-[#F5F7FA] dark:hover:bg-[#143058]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmChecklistAction}
+                className={`voyexa-tap inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold shadow-sm transition-all active:scale-95 ${
+                  pendingConfirmAction === 'clear'
+                    ? 'bg-red-600 text-white hover:bg-red-700 dark:bg-red-500 dark:hover:bg-red-400'
+                    : 'bg-[#0B1F3B] text-white hover:bg-[#143058] dark:bg-[#00D4FF] dark:text-[#0B1F3B] dark:hover:bg-[#38E1FF]'
+                }`}
+              >
+                {pendingConfirmAction === 'clear' ? (
+                  <>
+                    <Trash2 className="h-4 w-4" />
+                    Clear All Items
+                  </>
+                ) : (
+                  <>
+                    <RotateCcw className="h-4 w-4" />
+                    Reset Checklist
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 };
+

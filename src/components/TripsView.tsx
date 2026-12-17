@@ -246,6 +246,8 @@ interface TripsViewProps {
   onAddPreDepartureTask?: (tripId: string, title: string) => void;
   onDeletePreDepartureTask?: (taskId: string) => void;
   onSeedPreDepartureTasks?: (tripId: string) => void;
+  onClearPreDepartureTasks?: (tripId: string) => void;
+  onResetPreDepartureTasks?: (tripId: string) => void;
   onOpenAiConcierge?: (prefill?: string) => void;
   onOpenTripWrapped?: () => void;
   onToast: (message: string) => void;
@@ -352,6 +354,8 @@ export const TripsView: React.FC<TripsViewProps> = ({
   onAddPreDepartureTask,
   onDeletePreDepartureTask,
   onSeedPreDepartureTasks,
+  onClearPreDepartureTasks,
+  onResetPreDepartureTasks,
   onOpenAiConcierge,
   onOpenTripWrapped,
   onToast,
@@ -2796,6 +2800,8 @@ export const TripsView: React.FC<TripsViewProps> = ({
               onAddTask={(tripId, title) => onAddPreDepartureTask?.(tripId, title)}
               onDeleteTask={(taskId) => onDeletePreDepartureTask?.(taskId)}
               onSeedDefaultTasks={(tripId) => onSeedPreDepartureTasks?.(tripId)}
+              onClearTasks={(tripId) => onClearPreDepartureTasks?.(tripId)}
+              onResetTasks={(tripId) => onResetPreDepartureTasks?.(tripId)}
             />
           )}
 

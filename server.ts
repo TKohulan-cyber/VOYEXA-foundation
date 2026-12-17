@@ -8,14 +8,27 @@ import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
 import { z } from 'zod';
 
-const __filename = fileURLToPath(import.meta.url);
+const __filename =
+  typeof import.meta !== 'undefined' && import.meta.url
+    ? fileURLToPath(import.meta.url)
+    : path.resolve(process.cwd(), 'server.ts');
 const __dirname = path.dirname(__filename);
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 const GEMINI_PRIMARY_MODEL = 'gemini-3.1-flash-lite';
 const GEMINI_FALLBACK_MODEL = 'gemini-3.8-flash';
 const GEMINI_MODELS = [GEMINI_PRIMARY_MODEL, GEMINI_FALLBACK_MODEL] as const;
 const app = express();
+
+app.set('trust proxy', 1);
+
+// Normalize Netlify Function proxy paths (/.netlify/functions/api/* -> /api/*)
+app.use((req: Request, _res: Response, next: NextFunction) => {
+  if (req.url === '/.netlify/functions/api' || req.url.startsWith('/.netlify/functions/api/')) {
+    req.url = req.url.replace(/^\/\.netlify\/functions\/api/, '/api') || '/api';
+  }
+  next();
+});
 
 app.use(express.json({ limit: '5mb' }));
 
@@ -2364,6 +2377,220 @@ app.get('/api/blueprint/download', (_req, res) => {
   res.sendFile(blueprintPath);
 });
 
+// 7B-2. Single-File Codebase & Changed-Files Audit Bundle Download (Validated, Secret-Safe & Rate-Limited)
+const AUDIT_BUNDLE_RATE_WINDOW_MS = 60_000;
+const AUDIT_BUNDLE_RATE_MAX = 15;
+const auditBundleRateMap = new Map<string, number[]>();
+
+const AUDIT_CHANGED_FILES: readonly string[] = [
+  'src/App.tsx',
+  'src/components/TripsView.tsx',
+  'src/lib/preDepartureChecklist.ts',
+  'src/components/PreDepartureChecklistCard.tsx',
+  'tests/stage3w-emergency-qr-checklist.test.ts',
+];
+
+const AUDIT_SKIP_DIRS = new Set(['node_modules', 'dist', '.git', 'assets', '.aistudio']);
+const AUDIT_SKIP_FILES = new Set([
+  'package-lock.json',
+  'VOYEXA_CHANGED_FILES_ANALYSIS.md',
+  'VOYEXA_FULL_CODEBASE_ANALYSIS.md',
+]);
+const AUDIT_TEXT_EXTS = new Set([
+  '.ts',
+  '.tsx',
+  '.js',
+  '.jsx',
+  '.mjs',
+  '.cjs',
+  '.json',
+  '.md',
+  '.css',
+  '.html',
+  '.rules',
+  '.yml',
+  '.yaml',
+  '.txt',
+  '.sh',
+]);
+
+function isExcludedSecretFile(fileName: string): boolean {
+  const lower = fileName.toLowerCase();
+  if (lower.startsWith('.env') && lower !== '.env.example') return true;
+  if (
+    lower.endsWith('.pem') ||
+    lower.endsWith('.key') ||
+    lower.endsWith('.p12') ||
+    lower.endsWith('.pfx') ||
+    lower.endsWith('.jks')
+  ) {
+    return true;
+  }
+  return AUDIT_SKIP_FILES.has(fileName);
+}
+
+function getFenceLangForFile(filePath: string): string {
+  const ext = path.extname(filePath).toLowerCase();
+  switch (ext) {
+    case '.ts':
+      return 'ts';
+    case '.tsx':
+      return 'tsx';
+    case '.js':
+    case '.mjs':
+    case '.cjs':
+      return 'js';
+    case '.jsx':
+      return 'jsx';
+    case '.json':
+      return 'json';
+    case '.md':
+      return 'markdown';
+    case '.css':
+      return 'css';
+    case '.html':
+      return 'html';
+    case '.yml':
+    case '.yaml':
+      return 'yaml';
+    case '.sh':
+      return 'bash';
+    default:
+      return 'text';
+  }
+}
+
+function collectWorkspaceAuditFiles(workspaceRoot: string): string[] {
+  const results: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isSymbolicLink()) continue;
+      if (entry.isDirectory()) {
+        if (AUDIT_SKIP_DIRS.has(entry.name)) continue;
+        walk(path.join(dir, entry.name));
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      if (isExcludedSecretFile(entry.name)) continue;
+      const ext = path.extname(entry.name).toLowerCase();
+      if (!AUDIT_TEXT_EXTS.has(ext)) continue;
+      const resolved = path.resolve(dir, entry.name);
+      if (!resolved.startsWith(workspaceRoot + path.sep)) continue;
+      const relPath = path.relative(workspaceRoot, resolved).split(path.sep).join('/');
+      results.push(relPath);
+    }
+  };
+  walk(workspaceRoot);
+  results.sort((a, b) => a.localeCompare(b));
+  return results;
+}
+
+function buildSingleFileAuditBundle(
+  workspaceRoot: string,
+  scope: 'changed' | 'all'
+): string {
+  const relPaths =
+    scope === 'changed'
+      ? AUDIT_CHANGED_FILES.filter((relPath) => {
+          const resolved = path.resolve(workspaceRoot, relPath);
+          return resolved.startsWith(workspaceRoot + path.sep) && fs.existsSync(resolved);
+        })
+      : collectWorkspaceAuditFiles(workspaceRoot);
+
+  const entries: Array<{ relPath: string; content: string; lines: number; bytes: number }> = [];
+  for (const relPath of relPaths) {
+    const resolved = path.resolve(workspaceRoot, relPath);
+    if (!resolved.startsWith(workspaceRoot + path.sep)) continue;
+    const content = fs.readFileSync(resolved, 'utf8');
+    const lines = content.length === 0 ? 0 : content.split(/\r?\n/).length;
+    entries.push({
+      relPath,
+      content,
+      lines,
+      bytes: Buffer.byteLength(content, 'utf8'),
+    });
+  }
+
+  const totalLines = entries.reduce((sum, e) => sum + e.lines, 0);
+  const totalKb = (entries.reduce((sum, e) => sum + e.bytes, 0) / 1024).toFixed(1);
+  const title =
+    scope === 'changed'
+      ? 'VOYEXA — Changed Files Analysis Bundle (5 Files)'
+      : `VOYEXA — Full Codebase Analysis Bundle (${entries.length} Files)`;
+
+  const parts: string[] = [
+    `# ${title}`,
+    '',
+    `- **Generated At:** ${new Date().toISOString()}`,
+    `- **Scope:** \`${scope}\``,
+    `- **Files Included:** ${entries.length}`,
+    `- **Total Lines:** ${totalLines.toLocaleString('en-US')}`,
+    `- **Total Source Size:** ${totalKb} KB`,
+    '- **Exclusions:** Secrets (`.env*` except `.env.example`, `*.pem`, `*.key`), `node_modules/`, `dist/`, `.git/`, `package-lock.json`, and binary media assets.',
+    '',
+    '## Table of Contents',
+    '',
+    ...entries.map(
+      (entry, index) =>
+        `${index + 1}. \`${entry.relPath}\` (${entry.lines} lines · ${(entry.bytes / 1024).toFixed(1)} KB)`
+    ),
+    '',
+    '---',
+    '',
+  ];
+
+  entries.forEach((entry, index) => {
+    const lang = getFenceLangForFile(entry.relPath);
+    const fence = entry.content.includes('````')
+      ? '`````'
+      : entry.content.includes('```')
+        ? '````'
+        : '```';
+    parts.push(`## File ${index + 1}/${entries.length}: \`${entry.relPath}\``);
+    parts.push('');
+    parts.push(`${fence}${lang}`);
+    parts.push(entry.content.replace(/\s+$/, ''));
+    parts.push(fence);
+    parts.push('');
+  });
+
+  return parts.join('\n');
+}
+
+app.get('/api/audit-bundle/download', (req, res) => {
+  const ipKey = req.ip || req.socket.remoteAddress || 'unknown';
+  const now = Date.now();
+  const recent = (auditBundleRateMap.get(ipKey) ?? []).filter(
+    (t) => now - t < AUDIT_BUNDLE_RATE_WINDOW_MS
+  );
+  if (recent.length >= AUDIT_BUNDLE_RATE_MAX) {
+    auditBundleRateMap.set(ipKey, recent);
+    res.status(429).json({ error: 'Too many download requests. Please wait a moment and try again.' });
+    return;
+  }
+  recent.push(now);
+  auditBundleRateMap.set(ipKey, recent);
+
+  const rawScope = typeof req.query.scope === 'string' ? req.query.scope.trim().toLowerCase() : 'all';
+  if (rawScope !== 'changed' && rawScope !== 'all') {
+    res.status(400).json({ error: 'Invalid scope. Allowed values are "changed" or "all".' });
+    return;
+  }
+
+  const workspaceRoot = path.resolve(__dirname);
+  const bundleMarkdown = buildSingleFileAuditBundle(workspaceRoot, rawScope);
+  const filename =
+    rawScope === 'changed'
+      ? 'VOYEXA_CHANGED_FILES_ANALYSIS.md'
+      : 'VOYEXA_FULL_CODEBASE_ANALYSIS.md';
+
+  res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(200).send(bundleMarkdown);
+});
+
 // 7C. Google Play Store Ratings -> VOYEXA Community Bridge API (Validated & Rate-Limited)
 const PLAY_STORE_RATE_LIMIT_WINDOW_MS = 60_000;
 const PLAY_STORE_RATE_LIMIT_MAX = 30;
@@ -2543,7 +2770,8 @@ async function startServer() {
   const httpServer = http.createServer(app);
 
   if (process.env.NODE_ENV !== 'production') {
-    const { createServer: createViteServer } = await import('vite');
+    const vitePkg = 'vite';
+    const { createServer: createViteServer } = (await import(vitePkg)) as typeof import('vite');
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
@@ -2566,4 +2794,26 @@ async function startServer() {
   });
 }
 
-startServer();
+const isServerlessRuntime = Boolean(
+  process.env.NETLIFY ||
+    process.env.AWS_LAMBDA_FUNCTION_NAME ||
+    process.env.LAMBDA_TASK_ROOT
+);
+
+const isDirectExecution = (() => {
+  if (isServerlessRuntime) return false;
+  const entryScript = process.argv[1];
+  if (!entryScript) return false;
+  try {
+    return path.resolve(entryScript) === path.resolve(__filename);
+  } catch {
+    return false;
+  }
+})();
+
+if (isDirectExecution) {
+  void startServer();
+}
+
+export { app, startServer };
+export default app;

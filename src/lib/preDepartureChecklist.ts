@@ -92,3 +92,54 @@ export function computeChecklistProgress(
     label: `${completed}/${total} Tasks Completed`,
   };
 }
+
+/**
+ * Removes all pre-departure tasks belonging to a specific trip while preserving
+ * tasks for all other trips.
+ */
+export function clearPreDepartureTasksForTrip(
+  allTasks: PreDepartureTask[],
+  tripId: string
+): {
+  nextTasks: PreDepartureTask[];
+  removedTaskIds: string[];
+} {
+  const removedTaskIds: string[] = [];
+  const nextTasks: PreDepartureTask[] = [];
+  for (const task of allTasks) {
+    if (task.tripId === tripId) {
+      removedTaskIds.push(task.id);
+    } else {
+      nextTasks.push(task);
+    }
+  }
+  return { nextTasks, removedTaskIds };
+}
+
+/**
+ * Resets a trip's pre-departure checklist back to the 6 default unchecked VOYEXA
+ * tasks, removing any custom tasks for that trip while preserving other trips.
+ */
+export function resetPreDepartureTasksForTrip(
+  allTasks: PreDepartureTask[],
+  tripId: string,
+  ownerId?: string,
+  nowIso: string = new Date().toISOString()
+): {
+  nextTasks: PreDepartureTask[];
+  removedTaskIds: string[];
+  seededTasks: PreDepartureTask[];
+} {
+  const seededTasks = createDefaultPreDepartureTasks(tripId, ownerId, nowIso);
+  const seededIdSet = new Set(seededTasks.map((t) => t.id));
+  const { nextTasks: otherTripTasks, removedTaskIds: allTripRemovedIds } =
+    clearPreDepartureTasksForTrip(allTasks, tripId);
+
+  const removedTaskIds = allTripRemovedIds.filter((id) => !seededIdSet.has(id));
+  return {
+    nextTasks: [...otherTripTasks, ...seededTasks],
+    removedTaskIds,
+    seededTasks,
+  };
+}
+

@@ -4,11 +4,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DESTINATIONS } from '../src/data/catalog';
 import {
+  clearPreDepartureTasksForTrip,
   computeChecklistProgress,
   createCustomPreDepartureTask,
   createDefaultPreDepartureTasks,
   DEFAULT_PRE_DEPARTURE_TASK_TITLES,
   MAX_PRE_DEPARTURE_TITLE_LENGTH,
+  resetPreDepartureTasksForTrip,
 } from '../src/lib/preDepartureChecklist';
 import { createDefaultState } from '../src/lib/storage';
 import {
@@ -211,3 +213,45 @@ test('Stage 3W.4 — Royal UI/UX standards and complete wiring for Offline QR & 
   assert.ok(appSrc.includes('deletePreDepartureTaskFromCloud'));
   assert.ok(appSrc.includes('onPreDepartureTasks:'));
 });
+
+test('Stage 3W.5 — Pre-Departure Checklist clear & reset helpers and accessible confirmation dialog', () => {
+  const tripATasks = createDefaultPreDepartureTasks('trip-a', 'uid-1').map((t, idx) =>
+    idx < 2 ? { ...t, completed: true } : t
+  );
+  const customTask = createCustomPreDepartureTask('trip-a', 'Reserve JR Pass', tripATasks, 'uid-1');
+  assert.ok(customTask);
+  const tripBTasks = createDefaultPreDepartureTasks('trip-b', 'uid-1');
+  const combined = [...tripATasks, customTask, ...tripBTasks];
+
+  // Clear removes only trip-a tasks and leaves trip-b intact
+  const cleared = clearPreDepartureTasksForTrip(combined, 'trip-a');
+  assert.equal(cleared.removedTaskIds.length, 7);
+  assert.equal(cleared.nextTasks.length, 6);
+  assert.ok(cleared.nextTasks.every((t) => t.tripId === 'trip-b'));
+
+  // Reset restores 6 unchecked defaults for trip-a, deletes only the custom task ID, preserves trip-b
+  const reset = resetPreDepartureTasksForTrip(combined, 'trip-a', 'uid-1');
+  assert.deepEqual(reset.removedTaskIds, [customTask.id]);
+  assert.equal(reset.seededTasks.length, 6);
+  assert.ok(reset.seededTasks.every((t) => t.completed === false && t.isDefault === true));
+  const resetTripA = reset.nextTasks.filter((t) => t.tripId === 'trip-a');
+  const resetTripB = reset.nextTasks.filter((t) => t.tripId === 'trip-b');
+  assert.equal(resetTripA.length, 6);
+  assert.equal(resetTripB.length, 6);
+
+  // Confirmation dialog UI & wiring checks
+  const checklistCardSrc = readSrc('src/components/PreDepartureChecklistCard.tsx');
+  const tripsSrc = readSrc('src/components/TripsView.tsx');
+  const appSrc = readSrc('src/App.tsx');
+
+  assert.ok(checklistCardSrc.includes('role="alertdialog"'), 'Confirmation dialog must use role="alertdialog"');
+  assert.ok(checklistCardSrc.includes('aria-modal="true"'), 'Confirmation dialog must declare aria-modal="true"');
+  assert.ok(checklistCardSrc.includes('Reset Pre-Departure Checklist?'), 'Confirmation dialog must confirm reset');
+  assert.ok(checklistCardSrc.includes('Clear All Checklist Items?'), 'Confirmation dialog must confirm clear all');
+  assert.ok(!checklistCardSrc.includes('window.confirm'), 'Must use custom dialog instead of window.confirm');
+  assert.ok(tripsSrc.includes('onClearPreDepartureTasks'), 'TripsView must forward onClearPreDepartureTasks');
+  assert.ok(tripsSrc.includes('onResetPreDepartureTasks'), 'TripsView must forward onResetPreDepartureTasks');
+  assert.ok(appSrc.includes('handleClearPreDepartureTasks'), 'App must wire handleClearPreDepartureTasks');
+  assert.ok(appSrc.includes('handleResetPreDepartureTasks'), 'App must wire handleResetPreDepartureTasks');
+});
+

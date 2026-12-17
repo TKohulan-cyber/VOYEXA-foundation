@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
-import { Check, Compass, Download, HeartPulse, ShieldCheck, WifiOff } from 'lucide-react';
-import { downloadFullTransparencyBlueprint } from '../lib/blueprintDownload';
+import { Check, Compass, Download, FileCode2, HeartPulse, ShieldCheck, WifiOff } from 'lucide-react';
+import {
+  downloadCodebaseAuditBundle,
+  downloadFullTransparencyBlueprint,
+} from '../lib/blueprintDownload';
 import {
   getMissionPersona,
   VOYEXA_IDENTITY_SUBTITLE,
@@ -23,12 +26,21 @@ export const VoyexaIdentityFooter: React.FC<VoyexaIdentityFooterProps> = ({
 }) => {
   const activePersona = getMissionPersona(missionPersona);
   const [downloadedBlueprint, setDownloadedBlueprint] = useState(false);
+  const [downloadedScope, setDownloadedScope] = useState<'changed' | 'all' | null>(null);
 
   const handleDownloadBlueprint = async () => {
     const ok = await downloadFullTransparencyBlueprint();
     if (ok) {
       setDownloadedBlueprint(true);
       window.setTimeout(() => setDownloadedBlueprint(false), 2600);
+    }
+  };
+
+  const handleDownloadAuditBundle = async (scope: 'changed' | 'all') => {
+    const ok = await downloadCodebaseAuditBundle(scope);
+    if (ok) {
+      setDownloadedScope(scope);
+      window.setTimeout(() => setDownloadedScope(null), 2600);
     }
   };
 
@@ -135,6 +147,48 @@ export const VoyexaIdentityFooter: React.FC<VoyexaIdentityFooterProps> = ({
                 <>
                   <Download className="h-3.5 w-3.5 text-[#00D4FF]" />
                   Download Blueprint (.md)
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleDownloadAuditBundle('changed')}
+              className={`voyexa-tap inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-all active:scale-95 ${
+                compact
+                  ? 'border-slate-200 bg-white text-[#0B1F3B] hover:border-[#00D4FF]/60 dark:border-[#1E3A63] dark:bg-[#112A4D] dark:text-[#00D4FF]'
+                  : 'border-[#00D4FF]/35 bg-white/10 text-[#F5F7FA] hover:bg-white/15'
+              }`}
+            >
+              {downloadedScope === 'changed' ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-[#00D4FF]" />
+                  5 Changed Files Saved
+                </>
+              ) : (
+                <>
+                  <FileCode2 className="h-3.5 w-3.5 text-[#00D4FF]" />
+                  5 Changed Files (.md)
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleDownloadAuditBundle('all')}
+              className={`voyexa-tap inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-all active:scale-95 ${
+                compact
+                  ? 'border-slate-200 bg-white text-[#0B1F3B] hover:border-[#00D4FF]/60 dark:border-[#1E3A63] dark:bg-[#112A4D] dark:text-[#00D4FF]'
+                  : 'border-[#00D4FF]/35 bg-white/10 text-[#F5F7FA] hover:bg-white/15'
+              }`}
+            >
+              {downloadedScope === 'all' ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-[#00D4FF]" />
+                  Full Codebase Saved
+                </>
+              ) : (
+                <>
+                  <Download className="h-3.5 w-3.5 text-[#00D4FF]" />
+                  Full Codebase (.md)
                 </>
               )}
             </button>

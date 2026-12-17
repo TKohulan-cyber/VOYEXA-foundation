@@ -123,8 +123,10 @@ import {
   syncTripRemindersWithServiceWorker,
 } from './lib/tripReminders';
 import {
+  clearPreDepartureTasksForTrip,
   createCustomPreDepartureTask,
   createDefaultPreDepartureTasks,
+  resetPreDepartureTasksForTrip,
 } from './lib/preDepartureChecklist';
 import {
   createCurrencyRateAlert,
@@ -561,6 +563,57 @@ function VoyexaWorkspaceApp({ onOpenWaitlist }: VoyexaWorkspaceAppProps) {
         });
       }
       showToast('Loaded 6 essential Pre-Departure Checklist tasks.');
+    },
+    [firebaseUser, showToast]
+  );
+
+  const handleClearPreDepartureTasks = useCallback(
+    (tripId: string) => {
+      const { removedTaskIds } = clearPreDepartureTasksForTrip(
+        stateRef.current.preDepartureTasks,
+        tripId
+      );
+      setState((prev) => ({
+        ...prev,
+        preDepartureTasks: clearPreDepartureTasksForTrip(prev.preDepartureTasks, tripId).nextTasks,
+      }));
+      if (firebaseUser) {
+        removedTaskIds.forEach((taskId) => {
+          void deletePreDepartureTaskFromCloud(firebaseUser, taskId).catch(() => {});
+        });
+      }
+      showToast('Cleared all Pre-Departure Checklist items.');
+    },
+    [firebaseUser, showToast]
+  );
+
+  const handleResetPreDepartureTasks = useCallback(
+    (tripId: string) => {
+      const resetResult = resetPreDepartureTasksForTrip(
+        stateRef.current.preDepartureTasks,
+        tripId,
+        firebaseUser?.uid
+      );
+      const seededWithSync = resetResult.seededTasks.map((t) => ({
+        ...t,
+        pendingCloudSync: Boolean(firebaseUser),
+      }));
+      setState((prev) => ({
+        ...prev,
+        preDepartureTasks: [
+          ...prev.preDepartureTasks.filter((t) => t.tripId !== tripId),
+          ...seededWithSync,
+        ],
+      }));
+      if (firebaseUser) {
+        resetResult.removedTaskIds.forEach((taskId) => {
+          void deletePreDepartureTaskFromCloud(firebaseUser, taskId).catch(() => {});
+        });
+        seededWithSync.forEach((task) => {
+          void savePreDepartureTaskToCloud(firebaseUser, task).catch(() => {});
+        });
+      }
+      showToast('Reset Pre-Departure Checklist to 6 essential tasks.');
     },
     [firebaseUser, showToast]
   );
@@ -3383,6 +3436,8 @@ function VoyexaWorkspaceApp({ onOpenWaitlist }: VoyexaWorkspaceAppProps) {
             onAddPreDepartureTask={handleAddPreDepartureTask}
             onDeletePreDepartureTask={handleDeletePreDepartureTask}
             onSeedPreDepartureTasks={handleSeedPreDepartureTasks}
+            onClearPreDepartureTasks={handleClearPreDepartureTasks}
+            onResetPreDepartureTasks={handleResetPreDepartureTasks}
             savedPlaceIds={state.savedPlaceIds}
             fxRates={state.fxRates}
             currencyAlerts={state.currencyAlerts}
