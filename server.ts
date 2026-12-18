@@ -19,7 +19,9 @@ const GEMINI_PRIMARY_MODEL = 'gemini-3.1-flash-lite';
 const GEMINI_FALLBACK_MODEL = 'gemini-3.8-flash';
 const GEMINI_MODELS = [GEMINI_PRIMARY_MODEL, GEMINI_FALLBACK_MODEL] as const;
 const OPENROUTER_API_URL = 'https://openrouter.ai/api/v1/chat/completions';
-const OPENROUTER_FREE_MODEL = 'google/gemini-3.8-flash:free';
+const OPENROUTER_PRIMARY_MODEL = 'google/gemma-4-31b-it:free';
+const OPENROUTER_FALLBACK_MODEL = 'openrouter/free';
+const OPENROUTER_FREE_MODELS = [OPENROUTER_PRIMARY_MODEL, OPENROUTER_FALLBACK_MODEL] as const;
 const app = express();
 
 app.set('trust proxy', 1);
@@ -218,9 +220,9 @@ async function callOpenRouterChat(
     { role: 'user', content: userContent },
   ];
 
-  const executeRequest = async (includeResponseFormat: boolean) => {
+  const executeRequest = async (model: string, includeResponseFormat: boolean) => {
     const body: Record<string, unknown> = {
-      model: OPENROUTER_FREE_MODEL,
+      model,
       messages,
     };
     if (includeResponseFormat) {
@@ -250,32 +252,53 @@ async function callOpenRouterChat(
     return { res, rawBody, parsed };
   };
 
-  let attempt = await executeRequest(wantsJson);
-  if (!attempt.res.ok && wantsJson && attempt.res.status === 400) {
-    attempt = await executeRequest(false);
+  let lastError: unknown;
+  for (const model of OPENROUTER_FREE_MODELS) {
+    try {
+      let attempt = await executeRequest(model, wantsJson);
+      if (!attempt.res.ok && wantsJson && attempt.res.status === 400) {
+        attempt = await executeRequest(model, false);
+      }
+
+      if (!attempt.res.ok) {
+        const errMsg =
+          attempt.parsed?.error?.message ||
+          attempt.rawBody.slice(0, 300) ||
+          `OpenRouter HTTP ${attempt.res.status}`;
+        const err = new Error(`OpenRouter API Error (${attempt.res.status}): ${errMsg}`) as Error & {
+          status?: number;
+        };
+        err.status = attempt.res.status;
+        lastError = err;
+        console.error(`OpenRouter API Error (model=${model}):`, getSafeGeminiErrorMessage(err));
+
+        if (attempt.res.status === 401 || attempt.res.status === 403) {
+          throw err;
+        }
+        continue;
+      }
+
+      const content = extractOpenRouterMessageText(attempt.parsed?.choices?.[0]?.message?.content);
+      if (!content.trim()) {
+        lastError = new Error(`OpenRouter returned an empty response (model=${model}).`);
+        continue;
+      }
+
+      return {
+        text: content,
+        model: attempt.parsed?.model || model,
+      };
+    } catch (error: unknown) {
+      lastError = error;
+      const errObj = error as { status?: number };
+      if (errObj?.status === 401 || errObj?.status === 403) {
+        throw error;
+      }
+      console.error(`OpenRouter API Error (model=${model}):`, getSafeGeminiErrorMessage(error));
+    }
   }
 
-  if (!attempt.res.ok) {
-    const errMsg =
-      attempt.parsed?.error?.message ||
-      attempt.rawBody.slice(0, 300) ||
-      `OpenRouter HTTP ${attempt.res.status}`;
-    const err = new Error(`OpenRouter API Error (${attempt.res.status}): ${errMsg}`) as Error & {
-      status?: number;
-    };
-    err.status = attempt.res.status;
-    throw err;
-  }
-
-  const content = extractOpenRouterMessageText(attempt.parsed?.choices?.[0]?.message?.content);
-  if (!content.trim()) {
-    throw new Error('OpenRouter returned an empty response.');
-  }
-
-  return {
-    text: content,
-    model: attempt.parsed?.model || OPENROUTER_FREE_MODEL,
-  };
+  throw lastError instanceof Error ? lastError : new Error('OpenRouter free models are temporarily unavailable.');
 }
 
 export async function generateAiText(

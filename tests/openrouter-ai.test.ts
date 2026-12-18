@@ -33,7 +33,7 @@ function buildPostEvent(eventPath: string, payload: unknown): HandlerEvent {
 
 const mockContext = {} as HandlerContext;
 
-test('generateAiText routes through OpenRouter free model when OPENROUTER_API_KEY is set or GEMINI_API_KEY starts with sk-or-', async () => {
+test('generateAiText routes through OpenRouter primary free model when OPENROUTER_API_KEY is set or GEMINI_API_KEY starts with sk-or-', async () => {
   const prevOpenRouter = process.env.OPENROUTER_API_KEY;
   const prevGemini = process.env.GEMINI_API_KEY;
   const origFetch = globalThis.fetch;
@@ -52,7 +52,7 @@ test('generateAiText routes through OpenRouter free model when OPENROUTER_API_KE
 
     return new Response(
       JSON.stringify({
-        model: 'google/gemini-3.8-flash:free',
+        model: 'google/gemma-4-31b-it:free',
         choices: [
           {
             message: {
@@ -73,13 +73,13 @@ test('generateAiText routes through OpenRouter free model when OPENROUTER_API_KE
 
     const res1 = await generateAiText('System rules here', 'Best morning tip for Kyoto?');
     assert.equal(res1.provider, 'openrouter');
-    assert.equal(res1.model, 'google/gemini-3.8-flash:free');
+    assert.equal(res1.model, 'google/gemma-4-31b-it:free');
     assert.ok(res1.text.includes('Kyoto temples'));
     assert.equal(capturedCalls.length, 1);
     assert.equal(capturedCalls[0].url, 'https://openrouter.ai/api/v1/chat/completions');
     assert.equal(capturedCalls[0].headers.Authorization, 'Bearer sk-or-v1-test-openrouter-key');
     assert.equal(capturedCalls[0].headers['Content-Type'], 'application/json');
-    assert.equal(capturedCalls[0].body.model, 'google/gemini-3.8-flash:free');
+    assert.equal(capturedCalls[0].body.model, 'google/gemma-4-31b-it:free');
     assert.deepEqual(capturedCalls[0].body.messages, [
       { role: 'system', content: 'System rules here' },
       { role: 'user', content: 'Best morning tip for Kyoto?' },
@@ -93,12 +93,61 @@ test('generateAiText routes through OpenRouter free model when OPENROUTER_API_KE
     assert.equal(res2.provider, 'openrouter');
     assert.equal(capturedCalls.length, 2);
     assert.equal(capturedCalls[1].headers.Authorization, 'Bearer sk-or-v1-fallback-in-gemini-env');
+    assert.equal(capturedCalls[1].body.model, 'google/gemma-4-31b-it:free');
   } finally {
     globalThis.fetch = origFetch;
     if (prevOpenRouter === undefined) delete process.env.OPENROUTER_API_KEY;
     else process.env.OPENROUTER_API_KEY = prevOpenRouter;
     if (prevGemini === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = prevGemini;
+  }
+});
+
+test('generateAiText falls back from google/gemma-4-31b-it:free to openrouter/free on 404/429/503 errors', async () => {
+  const prevOpenRouter = process.env.OPENROUTER_API_KEY;
+  const origFetch = globalThis.fetch;
+  const requestedModels: string[] = [];
+
+  globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as { model?: string };
+    requestedModels.push(String(body.model || ''));
+
+    if (body.model === 'google/gemma-4-31b-it:free') {
+      return new Response(
+        JSON.stringify({
+          error: { message: 'Temporary rate limit on primary free model', code: 429 },
+        }),
+        { status: 429, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
+    return new Response(
+      JSON.stringify({
+        model: 'openrouter/free',
+        choices: [
+          {
+            message: {
+              role: 'assistant',
+              content: 'AI Suggestion: Fallback free router response.',
+            },
+          },
+        ],
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  }) as typeof fetch;
+
+  try {
+    process.env.OPENROUTER_API_KEY = 'sk-or-v1-fallback-test';
+    const result = await generateAiText('System rules', 'Suggest a day trip from Tokyo');
+    assert.equal(result.provider, 'openrouter');
+    assert.equal(result.model, 'openrouter/free');
+    assert.ok(result.text.includes('Fallback free router response'));
+    assert.deepEqual(requestedModels, ['google/gemma-4-31b-it:free', 'openrouter/free']);
+  } finally {
+    globalThis.fetch = origFetch;
+    if (prevOpenRouter === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = prevOpenRouter;
   }
 });
 
@@ -110,6 +159,7 @@ test('All AI endpoints (/api/ai/chat, /api/ai/itinerary, /api/ai/packing, /api/a
 
   globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
     const reqBody = JSON.parse(String(init?.body ?? '{}')) as {
+      model?: string;
       messages?: Array<{ role: string; content: unknown }>;
     };
     const userMsg = reqBody.messages?.[1]?.content;
@@ -123,7 +173,7 @@ test('All AI endpoints (/api/ai/chat, /api/ai/itinerary, /api/ai/packing, /api/a
 
     return new Response(
       JSON.stringify({
-        model: 'google/gemini-3.8-flash:free',
+        model: reqBody.model || 'google/gemma-4-31b-it:free',
         choices: [{ message: { role: 'assistant', content: nextMockContent } }],
       }),
       { status: 200, headers: { 'Content-Type': 'application/json' } }
@@ -146,7 +196,7 @@ test('All AI endpoints (/api/ai/chat, /api/ai/itinerary, /api/ai/packing, /api/a
       model?: string;
     };
     assert.equal(chatJson.source, 'AI Suggestion');
-    assert.equal(chatJson.model, 'google/gemini-3.8-flash:free');
+    assert.equal(chatJson.model, 'google/gemma-4-31b-it:free');
     assert.ok(chatJson.reply?.includes('Kiyomizu-dera'));
 
     // 2. /api/ai/itinerary (structured JSON wrapped in markdown fences to test cleanup)
@@ -205,9 +255,14 @@ test('All AI endpoints (/api/ai/chat, /api/ai/itinerary, /api/ai/packing, /api/a
   }
 });
 
-test('OPENROUTER_API_KEY stays strictly server-side (never in client src/ or vite.config.ts) and is documented in .env.example', () => {
+test('OPENROUTER_API_KEY stays strictly server-side, is documented in .env.example, and retired free slugs are removed from server.ts', () => {
   const envExample = fs.readFileSync(path.join(ROOT, '.env.example'), 'utf8');
   assert.ok(envExample.includes('OPENROUTER_API_KEY='));
+
+  const serverSrc = fs.readFileSync(path.join(ROOT, 'server.ts'), 'utf8');
+  assert.ok(serverSrc.includes('google/gemma-4-31b-it:free'));
+  assert.ok(serverSrc.includes('openrouter/free'));
+  assert.ok(!serverSrc.includes('google/gemini-3.8-flash:free'));
 
   const viteCfg = fs.readFileSync(path.join(ROOT, 'vite.config.ts'), 'utf8');
   assert.ok(!viteCfg.includes('OPENROUTER_API_KEY'));
