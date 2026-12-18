@@ -18,6 +18,8 @@ const PORT = Number(process.env.PORT) || 3000;
 const GEMINI_PRIMARY_MODEL = 'gemini-3.1-flash-lite';
 const GEMINI_FALLBACK_MODEL = 'gemini-3.8-flash';
 const GEMINI_MODELS = [GEMINI_PRIMARY_MODEL, GEMINI_FALLBACK_MODEL] as const;
+const OPENROUTER_API_URL = 'https://openrouter.ai/api/v1/chat/completions';
+const OPENROUTER_FREE_MODEL = 'google/gemini-3.8-flash:free';
 const app = express();
 
 app.set('trust proxy', 1);
@@ -32,12 +34,26 @@ app.use((req: Request, _res: Response, next: NextFunction) => {
 
 app.use(express.json({ limit: '5mb' }));
 
+function getOpenRouterApiKey(): string | null {
+  const explicitKey = process.env.OPENROUTER_API_KEY?.trim();
+  if (explicitKey && explicitKey !== 'MY_OPENROUTER_API_KEY') {
+    return explicitKey;
+  }
+  const geminiKey = process.env.GEMINI_API_KEY?.trim();
+  if (geminiKey && geminiKey.startsWith('sk-or-')) {
+    return geminiKey;
+  }
+  return null;
+}
+
 function getAiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-    console.error(
-      'Gemini API Error: GEMINI_API_KEY is missing or unset in server environment variables.'
-    );
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY' || apiKey.startsWith('sk-or-')) {
+    if (!getOpenRouterApiKey()) {
+      console.error(
+        'AI Config Error: Neither OPENROUTER_API_KEY nor a valid GEMINI_API_KEY is set in server environment variables.'
+      );
+    }
     return null;
   }
   return new GoogleGenAI({
@@ -50,6 +66,10 @@ function getAiClient(): GoogleGenAI | null {
   });
 }
 
+function hasAiProviderConfigured(): boolean {
+  return Boolean(getOpenRouterApiKey() || getAiClient());
+}
+
 function getSafeGeminiErrorMessage(error: unknown): string {
   const raw =
     error instanceof Error
@@ -57,15 +77,26 @@ function getSafeGeminiErrorMessage(error: unknown): string {
       : typeof error === 'object' && error !== null && 'message' in error
       ? String((error as { message: unknown }).message)
       : String(error);
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  const redacted = apiKey && apiKey.length > 6 ? raw.split(apiKey).join('[REDACTED]') : raw;
-  return redacted.slice(0, 500) || 'Unknown Gemini API error';
+  let redacted = raw.replace(/sk-or-[A-Za-z0-9_-]+/g, '[REDACTED]');
+  const geminiKey = process.env.GEMINI_API_KEY?.trim();
+  if (geminiKey && geminiKey.length > 6) {
+    redacted = redacted.split(geminiKey).join('[REDACTED]');
+  }
+  const openRouterKey = process.env.OPENROUTER_API_KEY?.trim();
+  if (openRouterKey && openRouterKey.length > 6) {
+    redacted = redacted.split(openRouterKey).join('[REDACTED]');
+  }
+  return redacted.slice(0, 500) || 'Unknown AI API error';
 }
 
 function getGeminiHttpStatus(error: unknown, details: string): number {
   const errObj = error as { status?: number };
-  if (errObj?.status === 429 || details.includes('RESOURCE_EXHAUSTED')) return 429;
-  if (errObj?.status === 503 || details.includes('UNAVAILABLE')) return 503;
+  if (errObj?.status === 429 || details.includes('RESOURCE_EXHAUSTED') || details.includes('429')) {
+    return 429;
+  }
+  if (errObj?.status === 503 || details.includes('UNAVAILABLE') || details.includes('503')) {
+    return 503;
+  }
   return 500;
 }
 
@@ -81,7 +112,7 @@ async function generateGeminiWithFallback(
     } catch (error: unknown) {
       lastError = error;
       const details = getSafeGeminiErrorMessage(error);
-      console.error(`Gemini API Error (model=${model}):`, error);
+      console.error(`Gemini API Error (model=${model}):`, details);
       const isRetryable =
         details.includes('UNAVAILABLE') ||
         details.includes('503') ||
@@ -94,6 +125,211 @@ async function generateGeminiWithFallback(
     }
   }
   throw lastError;
+}
+
+export interface GenerateAiTextOptions {
+  responseMimeType?: string;
+  responseSchema?: unknown;
+  jsonSchemaHint?: string;
+  image?: {
+    mimeType: string;
+    base64Data: string;
+  };
+}
+
+interface OpenRouterCompletionResponse {
+  model?: string;
+  choices?: Array<{
+    message?: {
+      content?: string | Array<{ type?: string; text?: string }>;
+    };
+  }>;
+  error?: {
+    message?: string;
+    code?: number | string;
+  };
+}
+
+function extractOpenRouterMessageText(content: unknown): string {
+  if (typeof content === 'string') {
+    return content;
+  }
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => {
+        if (typeof part === 'string') return part;
+        if (part && typeof part === 'object' && 'text' in part && typeof part.text === 'string') {
+          return part.text;
+        }
+        return '';
+      })
+      .filter(Boolean)
+      .join('\n');
+  }
+  return '';
+}
+
+function parseAiJsonOutput<T = Record<string, unknown>>(rawText: string): T {
+  const cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch {
+    const firstBrace = cleaned.indexOf('{');
+    const lastBrace = cleaned.lastIndexOf('}');
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1)) as T;
+    }
+    throw new Error('AI returned non-JSON output.');
+  }
+}
+
+async function callOpenRouterChat(
+  apiKey: string,
+  systemInstruction: string,
+  userPrompt: string,
+  options: GenerateAiTextOptions = {}
+): Promise<{ text: string; model: string }> {
+  const wantsJson = options.responseMimeType === 'application/json';
+  const effectiveSystemInstruction = wantsJson
+    ? `${systemInstruction}\n\n${
+        options.jsonSchemaHint ? `${options.jsonSchemaHint}\n` : ''
+      }Return ONLY a single valid JSON object with no markdown code fences or extra commentary.`
+    : systemInstruction;
+
+  const userContent = options.image
+    ? [
+        { type: 'text', text: userPrompt },
+        {
+          type: 'image_url',
+          image_url: {
+            url: `data:${options.image.mimeType};base64,${options.image.base64Data}`,
+          },
+        },
+      ]
+    : userPrompt;
+
+  const messages = [
+    { role: 'system', content: effectiveSystemInstruction },
+    { role: 'user', content: userContent },
+  ];
+
+  const executeRequest = async (includeResponseFormat: boolean) => {
+    const body: Record<string, unknown> = {
+      model: OPENROUTER_FREE_MODEL,
+      messages,
+    };
+    if (includeResponseFormat) {
+      body.response_format = { type: 'json_object' };
+    }
+
+    const res = await fetch(OPENROUTER_API_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+        'HTTP-Referer': process.env.APP_URL?.trim() || 'https://voyexa-foundation.netlify.app',
+        'X-Title': 'VOYEXA',
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(45_000),
+    });
+
+    const rawBody = await res.text();
+    let parsed: OpenRouterCompletionResponse | null = null;
+    try {
+      parsed = JSON.parse(rawBody) as OpenRouterCompletionResponse;
+    } catch {
+      parsed = null;
+    }
+
+    return { res, rawBody, parsed };
+  };
+
+  let attempt = await executeRequest(wantsJson);
+  if (!attempt.res.ok && wantsJson && attempt.res.status === 400) {
+    attempt = await executeRequest(false);
+  }
+
+  if (!attempt.res.ok) {
+    const errMsg =
+      attempt.parsed?.error?.message ||
+      attempt.rawBody.slice(0, 300) ||
+      `OpenRouter HTTP ${attempt.res.status}`;
+    const err = new Error(`OpenRouter API Error (${attempt.res.status}): ${errMsg}`) as Error & {
+      status?: number;
+    };
+    err.status = attempt.res.status;
+    throw err;
+  }
+
+  const content = extractOpenRouterMessageText(attempt.parsed?.choices?.[0]?.message?.content);
+  if (!content.trim()) {
+    throw new Error('OpenRouter returned an empty response.');
+  }
+
+  return {
+    text: content,
+    model: attempt.parsed?.model || OPENROUTER_FREE_MODEL,
+  };
+}
+
+export async function generateAiText(
+  systemInstruction: string,
+  userPrompt: string,
+  options: GenerateAiTextOptions = {}
+): Promise<{ text: string; model: string; provider: 'openrouter' | 'gemini' }> {
+  const openRouterKey = getOpenRouterApiKey();
+  if (openRouterKey) {
+    const result = await callOpenRouterChat(openRouterKey, systemInstruction, userPrompt, options);
+    return { ...result, provider: 'openrouter' };
+  }
+
+  const ai = getAiClient();
+  if (!ai) {
+    const err = new Error('No server-side AI provider key is configured.') as Error & {
+      status?: number;
+    };
+    err.status = 503;
+    throw err;
+  }
+
+  const contents = options.image
+    ? [
+        {
+          inlineData: {
+            mimeType: options.image.mimeType,
+            data: options.image.base64Data,
+          },
+        },
+        { text: userPrompt },
+      ]
+    : userPrompt;
+
+  const config: Record<string, unknown> = {
+    systemInstruction,
+  };
+  if (options.responseMimeType) {
+    config.responseMimeType = options.responseMimeType;
+  }
+  if (options.responseSchema) {
+    config.responseSchema = options.responseSchema;
+  }
+
+  const { response, model } = await generateGeminiWithFallback(ai, {
+    contents,
+    config,
+  });
+
+  return {
+    text: response.text ?? '',
+    model,
+    provider: 'gemini',
+  };
 }
 
 function calculateAgeYears(dobIso: string): number | null {
@@ -451,8 +687,7 @@ app.post('/api/ai/itinerary', async (req, res) => {
     return;
   }
 
-  const ai = getAiClient();
-  if (!ai) {
+  if (!hasAiProviderConfigured()) {
     res.status(503).json({
       error: 'VOYEXA AI itinerary planning is temporarily unavailable. Please try again.',
     });
@@ -462,16 +697,17 @@ app.post('/api/ai/itinerary', async (req, res) => {
   const { destinationName, country, days, interests, budgetTier, currency, knownPlaces } = parsed.data;
 
   try {
-    const { response, model } = await generateGeminiWithFallback(ai, {
-      contents: `Create a realistic ${days}-day travel itinerary for ${destinationName}, ${country}.
+    const { text, model } = await generateAiText(
+      'You are VOYEXA AI, an ethical travel planning assistant. NEVER fabricate live hotel/flight prices, confirmed availability, reservations, emergency phone numbers, or medical advice. Every item is a planning suggestion only. Keep notes concise, practical, and culturally respectful.',
+      `Create a realistic ${days}-day travel itinerary for ${destinationName}, ${country}.
 Traveller interests: ${interests.length ? interests.join(', ') : 'General culture, local food, scenic viewpoints'}.
 Budget preference: ${budgetTier} (${currency}).
 Curated VOYEXA places available in this destination (prioritize using exact names where relevant): ${knownPlaces.join(', ')}.
 Return 3 to 4 well-paced stops per day covering morning, midday, afternoon, and evening.`,
-      config: {
-        systemInstruction:
-          'You are VOYEXA AI, an ethical travel planning assistant. NEVER fabricate live hotel/flight prices, confirmed availability, reservations, emergency phone numbers, or medical advice. Every item is a planning suggestion only. Keep notes concise, practical, and culturally respectful.',
+      {
         responseMimeType: 'application/json',
+        jsonSchemaHint:
+          'JSON shape: { "summary": string, "items": [{ "dayNumber": integer, "startTime": "HH:MM", "title": string, "itemType": "Attraction"|"Meal"|"Accommodation"|"Transport"|"Activity"|"Note", "notes": string }] }',
         responseSchema: {
           type: Type.OBJECT,
           properties: {
@@ -496,11 +732,10 @@ Return 3 to 4 well-paced stops per day covering morning, midday, afternoon, and 
           },
           required: ['summary', 'items'],
         },
-      },
-    });
+      }
+    );
 
-    const raw = (response.text ?? '{}').trim();
-    const data = JSON.parse(raw);
+    const data = parseAiJsonOutput<{ summary?: string; items?: unknown[] }>(text || '{}');
     res.json({
       source: 'AI Suggestion',
       model,
@@ -509,8 +744,8 @@ Return 3 to 4 well-paced stops per day covering morning, midday, afternoon, and 
       items: Array.isArray(data.items) ? data.items : [],
     });
   } catch (error) {
-    console.error('Gemini API Error (/api/ai/itinerary):', error);
     const details = getSafeGeminiErrorMessage(error);
+    console.error('AI API Error (/api/ai/itinerary):', details);
     res.status(getGeminiHttpStatus(error, details)).json({
       error: 'VOYEXA AI itinerary planning is temporarily unavailable. Please try again.',
     });
@@ -556,8 +791,7 @@ app.post('/api/ai/packing', async (req, res) => {
     return;
   }
 
-  const ai = getAiClient();
-  if (!ai) {
+  if (!hasAiProviderConfigured()) {
     res.status(503).json({
       error: 'VOYEXA AI packing assistant is temporarily unavailable. Please try again.',
     });
@@ -592,22 +826,24 @@ app.post('/api/ai/packing', async (req, res) => {
       : 'No live weather snapshot cached — infer general seasonal preparation conservatively from dates and destination climate.';
 
   try {
-    const { response, model } = await generateGeminiWithFallback(ai, {
-      contents: `Generate a practical, categorized travel packing list for a ${computedDays}-day trip to ${destinationName}, ${country} from ${departureDate} to ${returnDate}.
+    const { text, model } = await generateAiText(
+      `You are VOYEXA AI Packing Assistant.
+Strict governance rules you MUST follow:
+1. Every packing item is an AI Suggestion only — never claim verified customs rules, visa mandates, airline baggage prices, or live weather guarantees.
+2. STRICT NON-MEDICAL BOUNDARY: NEVER provide medical advice, clinical diagnosis, prescription drug recommendations, dosage instructions, or claim mandatory vaccination rules. Only include ordinary general travel comfort items (e.g., reusable water bottle, sunscreen, basic bandages, reminder to pack personal prescriptions as advised by your own clinician).
+3. Use ONLY these exact category values: Clothing, Gear, Documents, Toiletries, Essentials.
+4. Return strictly valid JSON matching the schema.`,
+      `Generate a practical, categorized travel packing list for a ${computedDays}-day trip to ${destinationName}, ${country} from ${departureDate} to ${returnDate}.
 Trip purpose: ${purpose || 'Leisure'}. Travellers: ${travellers || 1}.
 Interests: ${interests && interests.length > 0 ? interests.join(', ') : 'General sightseeing and local culture'}.
 ${weatherLine}
 
 Return 14 to 20 practical, non-duplicate items distributed across these exact categories: Clothing, Gear, Documents, Toiletries, Essentials.
 Keep each item concise, realistic for the trip length, and include a brief practical note.`,
-      config: {
-        systemInstruction: `You are VOYEXA AI Packing Assistant.
-Strict governance rules you MUST follow:
-1. Every packing item is an AI Suggestion only — never claim verified customs rules, visa mandates, airline baggage prices, or live weather guarantees.
-2. STRICT NON-MEDICAL BOUNDARY: NEVER provide medical advice, clinical diagnosis, prescription drug recommendations, dosage instructions, or claim mandatory vaccination rules. Only include ordinary general travel comfort items (e.g., reusable water bottle, sunscreen, basic bandages, reminder to pack personal prescriptions as advised by your own clinician).
-3. Use ONLY these exact category values: Clothing, Gear, Documents, Toiletries, Essentials.
-4. Return strictly valid JSON matching the schema.`,
+      {
         responseMimeType: 'application/json',
+        jsonSchemaHint:
+          'JSON shape: { "summary": string, "items": [{ "category": "Clothing"|"Gear"|"Documents"|"Toiletries"|"Essentials", "name": string, "quantity": integer, "note": string }] }',
         responseSchema: {
           type: Type.OBJECT,
           properties: {
@@ -634,14 +870,10 @@ Strict governance rules you MUST follow:
           },
           required: ['summary', 'items'],
         },
-      },
-    });
+      }
+    );
 
-    const raw = (response.text ?? '{}')
-      .trim()
-      .replace(/^```(?:json)?\s*/i, '')
-      .replace(/\s*```$/i, '');
-    const data = JSON.parse(raw) as {
+    const data = parseAiJsonOutput<{
       summary?: unknown;
       items?: Array<{
         category?: unknown;
@@ -649,7 +881,7 @@ Strict governance rules you MUST follow:
         quantity?: unknown;
         note?: unknown;
       }>;
-    };
+    }>(text || '{}');
 
     const normalizedItems = (Array.isArray(data.items) ? data.items : [])
       .slice(0, 30)
@@ -680,8 +912,8 @@ Strict governance rules you MUST follow:
       items: normalizedItems,
     });
   } catch (error: unknown) {
-    console.error('Gemini API Error (/api/ai/packing):', error);
     const details = getSafeGeminiErrorMessage(error);
+    console.error('AI API Error (/api/ai/packing):', details);
     res.status(getGeminiHttpStatus(error, details)).json({
       error: 'VOYEXA AI packing assistant is temporarily unavailable. Please try again.',
     });
@@ -711,8 +943,7 @@ async function handleAiCompanionChat(req: Request, res: Response): Promise<void>
     return;
   }
 
-  const ai = getAiClient();
-  if (!ai) {
+  if (!hasAiProviderConfigured()) {
     res.status(503).json({
       error: 'VOYEXA AI is temporarily unavailable. Please try again.',
     });
@@ -736,10 +967,8 @@ async function handleAiCompanionChat(req: Request, res: Response): Promise<void>
     .join('\n\n');
 
   try {
-    const { response, model } = await generateGeminiWithFallback(ai, {
-      contents: prompt,
-      config: {
-        systemInstruction: `You are VOYEXA AI, the travel and lifestyle companion inside VOYEXA ("One World. One Platform. Endless Possibilities.").
+    const { text, model } = await generateAiText(
+      `You are VOYEXA AI, the travel and lifestyle companion inside VOYEXA ("One World. One Platform. Endless Possibilities.").
 Strict rules you MUST follow:
 1. Clearly distinguish suggestions from verified live facts. Every output is an AI Suggestion only.
 2. NEVER invent live hotel/flight prices, confirmed room availability, ticket reservations, live hospital bed capacity, or verified clinic badges.
@@ -753,19 +982,19 @@ For example: - "Konnichiwa" (Hello / Good afternoon) [ja-JP]. Only include polit
 8. HISTORICAL HERITAGE & "THEN & NOW": Whenever asked what a place looked like centuries ago or about historical eras, ALWAYS open or label your historical overview clearly as an "AI Suggestion" and explicitly state that it is based on general historical knowledge, not verified archival records. Never fabricate archival call numbers, specific unverified museum schedules, or live ticket prices.
 9. LOCAL EYES INSIDER TIPS: Whenever asked for "Local Eyes" insider tips for a destination, return exactly 3 concise numbered tips focusing on hidden escapes, local daily rhythms, and optimal quiet timing windows for popular areas. NEVER invent specific unverified business or venue names, ticket prices, opening schedules, or guaranteed reservations.
 10. BESPOKE ENQUIRY & EDITORIAL COLLECTION ITINERARIES: When crafting a multi-day itinerary for a Bespoke Enquiry or Editorial Collection trip, structure each day with clear "Day 1:", "Day 2:", etc. headings and 2-3 concise bullet stops so the traveller can save the plan directly to My Trips. Always label the itinerary as an AI Suggestion and NEVER fabricate live flight/hotel prices, confirmed room availability, booking confirmations, or unverified venues.`,
-      },
-    });
+      prompt
+    );
 
     res.status(200).json({
-      reply: response.text ?? 'I could not generate a response right now.',
+      reply: text || 'I could not generate a response right now.',
       source: 'AI Suggestion',
       mode: parsed.data.mode ?? 'general',
       model,
       generatedAt: new Date().toISOString(),
     });
   } catch (error: unknown) {
-    console.error('Gemini API Error (/api/ai/chat):', error);
     const details = getSafeGeminiErrorMessage(error);
+    console.error('AI API Error (/api/ai/chat):', details);
     res.status(getGeminiHttpStatus(error, details)).json({
       error: 'VOYEXA AI is temporarily unavailable. Please try again.',
     });
@@ -812,8 +1041,7 @@ app.post('/api/ai/memoir', async (req, res) => {
     return;
   }
 
-  const ai = getAiClient();
-  if (!ai) {
+  if (!hasAiProviderConfigured()) {
     res.status(503).json({
       error: 'VOYEXA AI memoir service is temporarily unavailable.',
     });
@@ -862,16 +1090,18 @@ app.post('/api/ai/memoir', async (req, res) => {
   ].join('\n\n');
 
   try {
-    const { response, model } = await generateGeminiWithFallback(ai, {
-      contents: prompt,
-      config: {
-        systemInstruction: `You are VOYEXA AI Memoir Editor. Transform the traveller's saved trip details, itinerary stops, and personal journal entries into a deeply warm, vivid, editorial 3-paragraph travel memoir.
+    const { text, model } = await generateAiText(
+      `You are VOYEXA AI Memoir Editor. Transform the traveller's saved trip details, itinerary stops, and personal journal entries into a deeply warm, vivid, editorial 3-paragraph travel memoir.
 STRICT NON-FABRICATION RULES:
 1. Use ONLY the destination, dates, itinerary stops, locations, moods, and reflections explicitly present in the supplied input.
 2. NEVER invent unmentioned landmarks, restaurants, dishes, companions, prices, weather, bookings, or events.
 3. Return exactly 3 cohesive paragraphs: Paragraph 1 (Arrival & setting), Paragraph 2 (Key moments & recorded stops/entries), Paragraph 3 (Emotional reflection & lasting keepsake).
 4. Keep each paragraph concise (2-4 sentences) so it reads cleanly on an archival keepsake card.`,
+      prompt,
+      {
         responseMimeType: 'application/json',
+        jsonSchemaHint:
+          'JSON shape: { "title": string, "subtitle": string, "paragraphs": [string, string, string] }',
         responseSchema: {
           type: Type.OBJECT,
           properties: {
@@ -884,15 +1114,14 @@ STRICT NON-FABRICATION RULES:
           },
           required: ['title', 'subtitle', 'paragraphs'],
         },
-      },
-    });
+      }
+    );
 
-    const rawText = response.text ?? '';
-    const parsedJson = JSON.parse(rawText) as {
+    const parsedJson = parseAiJsonOutput<{
       title?: unknown;
       subtitle?: unknown;
       paragraphs?: unknown;
-    };
+    }>(text || '{}');
     const paragraphs = Array.isArray(parsedJson.paragraphs)
       ? parsedJson.paragraphs
           .filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
@@ -923,8 +1152,8 @@ STRICT NON-FABRICATION RULES:
       generatedAt: new Date().toISOString(),
     });
   } catch (error: unknown) {
-    console.error('Gemini API Error (/api/ai/memoir):', error);
     const details = getSafeGeminiErrorMessage(error);
+    console.error('AI API Error (/api/ai/memoir):', details);
     res.status(getGeminiHttpStatus(error, details)).json({
       error: 'VOYEXA AI memoir service is temporarily unavailable. Offline keepsake mode remains available.',
     });
@@ -945,8 +1174,7 @@ app.post('/api/ai/image-search', async (req, res) => {
     return;
   }
 
-  const ai = getAiClient();
-  if (!ai) {
+  if (!hasAiProviderConfigured()) {
     res.status(503).json({
       error: 'VOYEXA AI visual search is temporarily unavailable. Text and voice search remain available.',
     });
@@ -961,25 +1189,17 @@ app.post('/api/ai/image-search', async (req, res) => {
   const [, mimeType, base64Data] = match;
 
   try {
-    const { response, model } = await generateGeminiWithFallback(ai, {
-      contents: [
-        {
-          inlineData: {
-            mimeType,
-            data: base64Data,
-          },
-        },
-        {
-          text: `Analyze this travel photo and suggest matching travel search terms and destinations.
+    const { text, model } = await generateAiText(
+      'You are VOYEXA Visual Search. Describe visual travel features honestly without claiming exact GPS coordinates, live prices, or verified identities. Output valid JSON only.',
+      `Analyze this travel photo and suggest matching travel search terms and destinations.
 Available VOYEXA catalog destinations: ${parsed.data.catalogDestinations.join(', ')}.
 Return a short honest visual description, up to 5 clean search keywords (e.g., beach, mountain, temple, market, cycling, Kyoto, Ella), and up to 3 best-matching destination names from the list above (or empty if none match clearly).
 Respond in language code: ${parsed.data.language || 'en'}.`,
-        },
-      ],
-      config: {
-        systemInstruction:
-          'You are VOYEXA Visual Search. Describe visual travel features honestly without claiming exact GPS coordinates, live prices, or verified identities. Output valid JSON only.',
+      {
+        image: { mimeType, base64Data },
         responseMimeType: 'application/json',
+        jsonSchemaHint:
+          'JSON shape: { "summary": string, "primaryQuery": string, "keywords": string[], "matchedDestinations": string[] }',
         responseSchema: {
           type: Type.OBJECT,
           properties: {
@@ -990,10 +1210,15 @@ Respond in language code: ${parsed.data.language || 'en'}.`,
           },
           required: ['summary', 'primaryQuery', 'keywords', 'matchedDestinations'],
         },
-      },
-    });
+      }
+    );
 
-    const parsedOut = JSON.parse((response.text ?? '{}').trim());
+    const parsedOut = parseAiJsonOutput<{
+      summary?: string;
+      primaryQuery?: string;
+      keywords?: string[];
+      matchedDestinations?: string[];
+    }>(text || '{}');
     res.json({
       source: 'AI Suggestion',
       model,
@@ -1006,8 +1231,8 @@ Respond in language code: ${parsed.data.language || 'en'}.`,
         : [],
     });
   } catch (error) {
-    console.error('Gemini API Error (/api/ai/image-search):', error);
     const details = getSafeGeminiErrorMessage(error);
+    console.error('AI API Error (/api/ai/image-search):', details);
     res.status(getGeminiHttpStatus(error, details)).json({
       error: 'VOYEXA AI visual search is temporarily unavailable. Text and voice search remain available.',
     });
@@ -1080,8 +1305,7 @@ app.post('/api/ai/vision-lens', async (req, res) => {
     return;
   }
 
-  const ai = getAiClient();
-  if (!ai) {
+  if (!hasAiProviderConfigured()) {
     res.status(503).json({
       error: 'VOYEXA AI Vision Lens is temporarily unavailable. Offline Toolkit utilities remain available.',
     });
@@ -1099,27 +1323,19 @@ app.post('/api/ai/vision-lens', async (req, res) => {
   const targetLangName = VISION_LENS_LANGUAGE_NAMES[parsed.data.targetLanguage] || 'English';
 
   try {
-    const { response, model } = await generateGeminiWithFallback(ai, {
-      contents: [
-        {
-          inlineData: {
-            mimeType,
-            data: base64Data,
-          },
-        },
-        {
-          text: `Translate any visible text in this travel photo into ${targetLangName} (language code: ${parsed.data.targetLanguage}) and provide concise, helpful cultural context for a traveller (for example: "This is a Japanese train ticket showing platform entry details" or "This is a traditional cafe menu board").
+    const { text, model } = await generateAiText(
+      'You are VOYEXA AI Vision Lens. Translate visible travel signs, tickets, menus, and labels into the requested language with brief cultural context. Never fabricate prices, never claim official verification, and strictly refuse medical diagnosis or dosage recommendations (always direct medical labels to a licensed healthcare professional). Output valid JSON only.',
+      `Translate any visible text in this travel photo into ${targetLangName} (language code: ${parsed.data.targetLanguage}) and provide concise, helpful cultural context for a traveller (for example: "This is a Japanese train ticket showing platform entry details" or "This is a traditional cafe menu board").
 Rules you MUST obey:
 1. Only translate text actually visible in the image. If no text is legible, state that honestly.
 2. NEVER fabricate, estimate, or invent prices, fares, or exchange rates. Only mention a price in printedPriceNote if a price is literally printed in the image; otherwise return an empty string for printedPriceNote.
 3. NON-EHR MEDICAL GUARDRAIL: If the image shows medication, a prescription, pharmacy packaging, medical test results, or health-related instructions, set isMedicalOrHealthLabel to true, do NOT give any medical diagnosis, dosage guidance, or treatment advice, and explicitly instruct the user to consult a licensed doctor or pharmacist in medicalSafetyNotice.
 4. Keep responses concise, respectful, and clearly framed as an AI Suggestion.`,
-        },
-      ],
-      config: {
-        systemInstruction:
-          'You are VOYEXA AI Vision Lens. Translate visible travel signs, tickets, menus, and labels into the requested language with brief cultural context. Never fabricate prices, never claim official verification, and strictly refuse medical diagnosis or dosage recommendations (always direct medical labels to a licensed healthcare professional). Output valid JSON only.',
+      {
+        image: { mimeType, base64Data },
         responseMimeType: 'application/json',
+        jsonSchemaHint:
+          'JSON shape: { "detectedLanguage": string, "itemType": string, "translatedText": string, "culturalContext": string, "printedPriceNote": string, "isMedicalOrHealthLabel": boolean, "medicalSafetyNotice": string }',
         responseSchema: {
           type: Type.OBJECT,
           properties: {
@@ -1141,10 +1357,10 @@ Rules you MUST obey:
             'medicalSafetyNotice',
           ],
         },
-      },
-    });
+      }
+    );
 
-    const parsedOut = JSON.parse((response.text ?? '{}').trim());
+    const parsedOut = parseAiJsonOutput<Record<string, unknown>>(text || '{}');
     const isMedical = Boolean(parsedOut.isMedicalOrHealthLabel);
     const rawPriceNote =
       typeof parsedOut.printedPriceNote === 'string' ? parsedOut.printedPriceNote.trim() : '';
@@ -1181,8 +1397,8 @@ Rules you MUST obey:
         'AI Suggestion — translations and cultural notes are automated guidance. Verify critical transit schedules, printed prices, and official signage locally.',
     });
   } catch (error) {
-    console.error('Gemini API Error (/api/ai/vision-lens):', error);
     const details = getSafeGeminiErrorMessage(error);
+    console.error('AI API Error (/api/ai/vision-lens):', details);
     res.status(getGeminiHttpStatus(error, details)).json({
       error: 'VOYEXA AI Vision Lens is temporarily unavailable. Offline Toolkit utilities remain available.',
     });
@@ -1265,8 +1481,7 @@ app.post('/api/ai/journal-prompt', async (req, res) => {
     return;
   }
 
-  const ai = getAiClient();
-  if (!ai) {
+  if (!hasAiProviderConfigured()) {
     res.status(503).json({
       error: 'VOYEXA AI journal inspiration is temporarily unavailable. Offline reflection prompts remain available.',
     });
@@ -1303,10 +1518,9 @@ app.post('/api/ai/journal-prompt', async (req, res) => {
     : 'Weather snapshot not available.';
 
   try {
-    const { response, model } = await generateGeminiWithFallback(ai, {
-      contents: [
-        {
-          text: `Write exactly 3 bespoke, evocative, personal travel journaling questions in ${targetLangName} (language code: ${targetLanguage}) for a traveller writing in their private travel diary.
+    const { text, model } = await generateAiText(
+      'You are VOYEXA Smart Journal Coach. Generate 3 thoughtful, sensory travel diary questions tailored to the traveller’s destination, itinerary stops, and cached weather. Strictly non-medical (Non-EHR) and never fabricate prices, bookings, or unverified facts. Output valid JSON only.',
+      `Write exactly 3 bespoke, evocative, personal travel journaling questions in ${targetLangName} (language code: ${targetLanguage}) for a traveller writing in their private travel diary.
 Trip Context:
 - Destination: ${destinationName}
 ${tripName ? `- Trip Name: ${tripName}` : ''}
@@ -1320,12 +1534,9 @@ Rules you MUST obey:
 2. Keep each prompt warm, sensory, and concise (1 sentence, under 180 characters, ending with a question mark).
 3. NON-EHR GUARDRAIL: Never give medical, clinical, diagnostic, or mental-health therapy advice or ask clinical health questions. Keep prompts strictly about travel memories, culture, food, scenery, and reflection.
 4. NON-FABRICATION GUARDRAIL: Only reference stops, landmarks, and weather details supplied above or well-known general ambiance of ${destinationName}. Never fabricate ticket prices, opening hours, or unverified reservations.`,
-        },
-      ],
-      config: {
-        systemInstruction:
-          'You are VOYEXA Smart Journal Coach. Generate 3 thoughtful, sensory travel diary questions tailored to the traveller’s destination, itinerary stops, and cached weather. Strictly non-medical (Non-EHR) and never fabricate prices, bookings, or unverified facts. Output valid JSON only.',
+      {
         responseMimeType: 'application/json',
+        jsonSchemaHint: 'JSON shape: { "contextSummary": string, "prompts": [string, string, string] }',
         responseSchema: {
           type: Type.OBJECT,
           properties: {
@@ -1337,10 +1548,10 @@ Rules you MUST obey:
           },
           required: ['contextSummary', 'prompts'],
         },
-      },
-    });
+      }
+    );
 
-    const parsedOut = JSON.parse((response.text ?? '{}').trim());
+    const parsedOut = parseAiJsonOutput<{ contextSummary?: unknown; prompts?: unknown }>(text || '{}');
     const cleanedPrompts: string[] = Array.isArray(parsedOut.prompts)
       ? parsedOut.prompts
           .filter((item: unknown): item is string => typeof item === 'string' && item.trim().length > 4)
@@ -1363,8 +1574,8 @@ Rules you MUST obey:
       prompts: cleanedPrompts,
     });
   } catch (error) {
-    console.error('Gemini API Error (/api/ai/journal-prompt):', error);
     const details = getSafeGeminiErrorMessage(error);
+    console.error('AI API Error (/api/ai/journal-prompt):', details);
     res.status(getGeminiHttpStatus(error, details)).json({
       error: 'VOYEXA AI journal inspiration is temporarily unavailable. Offline reflection prompts remain available.',
     });
@@ -1426,8 +1637,7 @@ app.post('/api/ai/receipt-scanner', async (req, res) => {
     return;
   }
 
-  const ai = getAiClient();
-  if (!ai) {
+  if (!hasAiProviderConfigured()) {
     res.status(503).json({
       error: "Couldn't scan receipt. Please enter manually.",
     });
@@ -1444,16 +1654,9 @@ app.post('/api/ai/receipt-scanner', async (req, res) => {
   const [, mimeType, base64Data] = match;
 
   try {
-    const { response, model } = await generateGeminiWithFallback(ai, {
-      contents: [
-        {
-          inlineData: {
-            mimeType,
-            data: base64Data,
-          },
-        },
-        {
-          text: `Inspect this photo and extract travel expense details ONLY if it is a legible receipt, bill, ticket, or invoice.
+    const { text, model } = await generateAiText(
+      'You are VOYEXA Receipt Scanner. Extract printed merchant name, final total amount, 3-letter currency code, and high-level category (Food, Transport, Stay, Shopping, Other) strictly from legible receipts. Never fabricate or estimate prices—if blurry or unreadable, return readable: false and amount: 0. Output valid JSON only.',
+      `Inspect this photo and extract travel expense details ONLY if it is a legible receipt, bill, ticket, or invoice.
 Fields to extract:
 - readable: boolean (true ONLY if a clear final total amount is legibly printed on the receipt; false if blurry, dark, cropped, not a receipt, or illegible).
 - unreadableReason: string (if readable is false, briefly explain why—e.g., "The receipt total is too blurry to read clearly"; if readable is true, return empty string).
@@ -1467,12 +1670,11 @@ STRICT NON-FABRICATION GUARDRAIL:
 1. NEVER guess, invent, estimate, or hallucinate a price, currency, merchant name, or date.
 2. If the total is blurry, obscured, or not a receipt, you MUST set readable to false, amount to 0, and explain honestly in unreadableReason.
 3. NON-EHR GUARDRAIL: Do not interpret or extract clinical/medical diagnosis notes if a pharmacy receipt appears; only extract basic commercial receipt total if legible.`,
-        },
-      ],
-      config: {
-        systemInstruction:
-          'You are VOYEXA Receipt Scanner. Extract printed merchant name, final total amount, 3-letter currency code, and high-level category (Food, Transport, Stay, Shopping, Other) strictly from legible receipts. Never fabricate or estimate prices—if blurry or unreadable, return readable: false and amount: 0. Output valid JSON only.',
+      {
+        image: { mimeType, base64Data },
         responseMimeType: 'application/json',
+        jsonSchemaHint:
+          'JSON shape: { "readable": boolean, "unreadableReason": string, "merchantName": string, "amount": number, "currency": string, "category": "Food"|"Transport"|"Stay"|"Shopping"|"Other", "date": string }',
         responseSchema: {
           type: Type.OBJECT,
           properties: {
@@ -1494,10 +1696,10 @@ STRICT NON-FABRICATION GUARDRAIL:
             'date',
           ],
         },
-      },
-    });
+      }
+    );
 
-    const parsedOut = JSON.parse((response.text ?? '{}').trim());
+    const parsedOut = parseAiJsonOutput<Record<string, unknown>>(text || '{}');
     const rawReadable = Boolean(parsedOut.readable);
     const rawAmount =
       typeof parsedOut.amount === 'number' && Number.isFinite(parsedOut.amount) && parsedOut.amount > 0
@@ -1539,8 +1741,8 @@ STRICT NON-FABRICATION GUARDRAIL:
         'AI Suggestion — verify the extracted merchant, total amount, currency, and category before saving to your budget.',
     });
   } catch (error) {
-    console.error('Gemini API Error (/api/ai/receipt-scanner):', error);
     const details = getSafeGeminiErrorMessage(error);
+    console.error('AI API Error (/api/ai/receipt-scanner):', details);
     res.status(getGeminiHttpStatus(error, details)).json({
       error: "Couldn't scan receipt. Please enter manually.",
     });
@@ -1609,8 +1811,7 @@ app.post('/api/ai/format-journal', async (req, res) => {
     return;
   }
 
-  const ai = getAiClient();
-  if (!ai) {
+  if (!hasAiProviderConfigured()) {
     res.status(503).json({
       error: 'VOYEXA AI journal formatting is temporarily unavailable. Your raw voice transcript is preserved.',
     });
@@ -1621,10 +1822,9 @@ app.post('/api/ai/format-journal', async (req, res) => {
   const targetLangName = VISION_LENS_LANGUAGE_NAMES[targetLanguage] || 'English';
 
   try {
-    const { response, model } = await generateGeminiWithFallback(ai, {
-      contents: [
-        {
-          text: `Clean up and format this dictated voice note into a warm, cohesive, reflective first-person travel diary entry in ${targetLangName} (language code: ${targetLanguage}).
+    const { text, model } = await generateAiText(
+      'You are VOYEXA Voice-to-Journal Editor. Polish raw dictated travel voice notes into clear, heartfelt travel journal prose while strictly preserving only the facts spoken by the user. Never fabricate details and strictly obey Non-EHR boundaries (no medical or therapeutic advice). Output valid JSON only.',
+      `Clean up and format this dictated voice note into a warm, cohesive, reflective first-person travel diary entry in ${targetLangName} (language code: ${targetLanguage}).
 Context:
 - Destination: ${destinationName}
 ${tripName ? `- Trip: ${tripName}` : ''}
@@ -1640,12 +1840,10 @@ Rules you MUST obey:
 2. NON-FABRICATION GUARDRAIL: NEVER invent landmarks, meals, companions, prices, weather, or events that were NOT mentioned in the Spoken Transcript.
 3. NON-EHR GUARDRAIL: NEVER provide medical advice, clinical diagnosis, health instructions, or mental-health therapy commentary. Keep the output strictly a personal travel memory reflection.
 4. Provide a concise suggestedTitle (under 80 characters) and suggestedMood (strictly one of: Inspired, Relaxed, Adventurous, Grateful, Reflective).`,
-        },
-      ],
-      config: {
-        systemInstruction:
-          'You are VOYEXA Voice-to-Journal Editor. Polish raw dictated travel voice notes into clear, heartfelt travel journal prose while strictly preserving only the facts spoken by the user. Never fabricate details and strictly obey Non-EHR boundaries (no medical or therapeutic advice). Output valid JSON only.',
+      {
         responseMimeType: 'application/json',
+        jsonSchemaHint:
+          'JSON shape: { "suggestedTitle": string, "formattedBody": string, "suggestedMood": "Inspired"|"Relaxed"|"Adventurous"|"Grateful"|"Reflective" }',
         responseSchema: {
           type: Type.OBJECT,
           properties: {
@@ -1655,10 +1853,10 @@ Rules you MUST obey:
           },
           required: ['suggestedTitle', 'formattedBody', 'suggestedMood'],
         },
-      },
-    });
+      }
+    );
 
-    const parsedOut = JSON.parse((response.text ?? '{}').trim());
+    const parsedOut = parseAiJsonOutput<Record<string, unknown>>(text || '{}');
     const formattedBody =
       typeof parsedOut.formattedBody === 'string' && parsedOut.formattedBody.trim().length > 0
         ? parsedOut.formattedBody.trim().slice(0, 4800)
@@ -1679,8 +1877,8 @@ Rules you MUST obey:
       suggestedMood,
     });
   } catch (error) {
-    console.error('Gemini API Error (/api/ai/format-journal):', error);
     const details = getSafeGeminiErrorMessage(error);
+    console.error('AI API Error (/api/ai/format-journal):', details);
     res.status(getGeminiHttpStatus(error, details)).json({
       error: 'VOYEXA AI journal formatting is temporarily unavailable. Your transcript is preserved locally.',
     });
@@ -1752,8 +1950,7 @@ app.post('/api/ai/reschedule', async (req, res) => {
     return;
   }
 
-  const ai = getAiClient();
-  if (!ai) {
+  if (!hasAiProviderConfigured()) {
     res.status(503).json({
       error: 'VOYEXA AI smart rescheduling is temporarily unavailable. You can use the Offline Local Rule option instead.',
     });
@@ -1794,21 +1991,23 @@ app.post('/api/ai/reschedule', async (req, res) => {
       : `Single-day scope on Day ${rainyDayNumber}: Keep all stops on Day ${rainyDayNumber}, prioritizing sheltered indoor stops earlier in the schedule and placing outdoor stops later when showers may ease.`;
 
   try {
-    const { response, model } = await generateGeminiWithFallback(ai, {
-      contents: `Reorder the following existing itinerary stops for ${destinationName} in response to a weather advisory (${weatherCondition}).
-${dayGuidance}
-
-Existing stops (EVERY SINGLE id below MUST appear ONCE in rescheduledStops; NEVER invent new ids or drop existing ids):
-${stopsPayloadText}`,
-      config: {
-        systemInstruction: `You are VOYEXA Smart Weather Itinerary Rescheduler.
+    const { text, model } = await generateAiText(
+      `You are VOYEXA Smart Weather Itinerary Rescheduler.
 STRICT NON-FABRICATION RULES:
 1. You may ONLY reorder and reassign dayNumber and startTime (HH:MM 24h) for the EXACT existing stop IDs supplied in the prompt.
 2. NEVER invent new venues, restaurants, museums, or stop IDs. NEVER drop or omit any supplied stop ID.
 3. Prioritize indoor stops (Restaurants, Museums, Hotels, Cafes) on the rainy day and shift outdoor stops (Attractions, Hidden Gems, Parks, Trails) to the target clearer/sunny day when available.
 4. Keep startTime realistic in 24-hour HH:MM format (e.g., 09:00, 11:30, 14:00, 18:30) and provide a brief, practical 1-sentence reason per stop.
 5. Output strictly valid JSON matching the schema.`,
+      `Reorder the following existing itinerary stops for ${destinationName} in response to a weather advisory (${weatherCondition}).
+${dayGuidance}
+
+Existing stops (EVERY SINGLE id below MUST appear ONCE in rescheduledStops; NEVER invent new ids or drop existing ids):
+${stopsPayloadText}`,
+      {
         responseMimeType: 'application/json',
+        jsonSchemaHint:
+          'JSON shape: { "rationale": string, "rescheduledStops": [{ "id": string, "dayNumber": integer, "startTime": "HH:MM", "reason": string }] }',
         responseSchema: {
           type: Type.OBJECT,
           properties: {
@@ -1832,14 +2031,10 @@ STRICT NON-FABRICATION RULES:
           },
           required: ['rationale', 'rescheduledStops'],
         },
-      },
-    });
+      }
+    );
 
-    const rawText = (response.text ?? '{}')
-      .trim()
-      .replace(/^```(?:json)?\s*/i, '')
-      .replace(/\s*```$/i, '');
-    const parsedOut = JSON.parse(rawText) as {
+    const parsedOut = parseAiJsonOutput<{
       rationale?: unknown;
       rescheduledStops?: Array<{
         id?: unknown;
@@ -1847,7 +2042,7 @@ STRICT NON-FABRICATION RULES:
         startTime?: unknown;
         reason?: unknown;
       }>;
-    };
+    }>(text || '{}');
 
     // Strict server-side non-fabrication enforcement: allowlist ONLY submitted stop IDs & preserve 100% of them
     const inputById = new Map(stops.map((s) => [s.id, s]));
@@ -1931,8 +2126,8 @@ STRICT NON-FABRICATION RULES:
       rescheduledStops: normalizedStops,
     });
   } catch (error: unknown) {
-    console.error('Gemini API Error (/api/ai/reschedule):', error);
     const details = getSafeGeminiErrorMessage(error);
+    console.error('AI API Error (/api/ai/reschedule):', details);
     res.status(getGeminiHttpStatus(error, details)).json({
       error: 'VOYEXA AI smart rescheduling is temporarily unavailable. You can use the Offline Local Rule option instead.',
     });
@@ -1990,8 +2185,7 @@ app.post('/api/ai/culture-coach', async (req, res) => {
     return;
   }
 
-  const ai = getAiClient();
-  if (!ai) {
+  if (!hasAiProviderConfigured()) {
     res.status(503).json({
       error: 'AI Culture Coach is temporarily unavailable. You can use the Offline Reference guide instead.',
     });
@@ -2008,14 +2202,15 @@ app.post('/api/ai/culture-coach', async (req, res) => {
     'destination';
 
   try {
-    const { response, model } = await generateGeminiWithFallback(ai, {
-      contents: `Generate a concise, factual Cultural Cheat Sheet for respectful travellers visiting ${destinationName}, ${country}${
+    const { text, model } = await generateAiText(
+      'You are VOYEXA AI Culture Coach. Provide only widely established, factual public travel etiquette, tipping norms, practical Do\'s and Don\'ts, and 4–5 everyday polite local phrases with accurate meanings and simple pronunciation hints. STRICT GOVERNANCE RULES: (1) Never invent or fabricate customs, taboos, local laws, prices, bookings, or unverified claims; if a norm varies regionally, state that clearly. (2) Never provide medical, diagnostic, clinical, vaccination, or health treatment advice (non-medical scope only). (3) Keep every bullet short (1 sentence max), warm, respectful, and immediately useful for travellers.',
+      `Generate a concise, factual Cultural Cheat Sheet for respectful travellers visiting ${destinationName}, ${country}${
         region ? ` (${region})` : ''
       }. Write explanations in clear English${language && language !== 'en' ? ` (traveller UI locale: ${language})` : ''}.`,
-      config: {
-        systemInstruction:
-          'You are VOYEXA AI Culture Coach. Provide only widely established, factual public travel etiquette, tipping norms, practical Do\'s and Don\'ts, and 4–5 everyday polite local phrases with accurate meanings and simple pronunciation hints. STRICT GOVERNANCE RULES: (1) Never invent or fabricate customs, taboos, local laws, prices, bookings, or unverified claims; if a norm varies regionally, state that clearly. (2) Never provide medical, diagnostic, clinical, vaccination, or health treatment advice (non-medical scope only). (3) Keep every bullet short (1 sentence max), warm, respectful, and immediately useful for travellers.',
+      {
         responseMimeType: 'application/json',
+        jsonSchemaHint:
+          'JSON shape: { "greetingsAndEtiquette": string[], "tippingRules": string[], "dos": string[], "donts": string[], "localPhrases": [{ "phrase": string, "meaning": string, "pronunciation": string, "lang": string }] }',
         responseSchema: {
           type: Type.OBJECT,
           properties: {
@@ -2056,11 +2251,10 @@ app.post('/api/ai/culture-coach', async (req, res) => {
           },
           required: ['greetingsAndEtiquette', 'tippingRules', 'dos', 'donts', 'localPhrases'],
         },
-      },
-    });
+      }
+    );
 
-    const rawText = (response.text ?? '').trim();
-    const parsedOut = JSON.parse(rawText) as {
+    const parsedOut = parseAiJsonOutput<{
       greetingsAndEtiquette?: unknown[];
       tippingRules?: unknown[];
       dos?: unknown[];
@@ -2071,7 +2265,7 @@ app.post('/api/ai/culture-coach', async (req, res) => {
         pronunciation?: unknown;
         lang?: unknown;
       }>;
-    };
+    }>(text || '{}');
 
     const sanitizeLines = (list: unknown[] | undefined, maxItems = 5): string[] =>
       (Array.isArray(list) ? list : [])
@@ -2129,8 +2323,8 @@ app.post('/api/ai/culture-coach', async (req, res) => {
       },
     });
   } catch (error: unknown) {
-    console.error('Gemini API Error (/api/ai/culture-coach):', error);
     const details = getSafeGeminiErrorMessage(error);
+    console.error('AI API Error (/api/ai/culture-coach):', details);
     res.status(getGeminiHttpStatus(error, details)).json({
       error: 'AI Culture Coach is temporarily unavailable. You can use the Offline Reference guide instead.',
     });

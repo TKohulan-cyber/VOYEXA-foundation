@@ -115,7 +115,7 @@ describe('Stage 3E — AI Packing Assistant & Travel Journal Verification', () =
     const routeSlice = serverSource.slice(routeIdx, routeIdx + 6500);
 
     assert.ok(routeSlice.includes('PackingReqSchema.safeParse'));
-    assert.ok(routeSlice.includes('generateGeminiWithFallback'));
+    assert.ok(routeSlice.includes('generateAiText'));
     assert.ok(routeSlice.includes("source: 'AI Suggestion'"));
     assert.ok(
       routeSlice.toLowerCase().includes('non-medical') ||

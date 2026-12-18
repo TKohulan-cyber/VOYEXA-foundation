@@ -95,8 +95,8 @@ describe('VOYEXA Stage 3D — Mobile UX, Offline PWA & Debug Error Hygiene', () 
       'server.ts must not send raw debug "Gemini failed" responses to the browser'
     );
     assert.ok(
-      serverSrc.includes("console.error('Gemini API Error (/api/ai/chat):', error);"),
-      'server.ts must preserve detailed server-side console.error diagnostics'
+      serverSrc.includes("console.error('AI API Error (/api/ai/chat):', details);"),
+      'server.ts must preserve redacted server-side console.error diagnostics'
     );
   });
 

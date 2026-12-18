@@ -181,7 +181,9 @@ describe('VOYEXA Live Server Security & API Integration Tests', () => {
     if (aiChat.ok) {
       assert.equal(aiBody.source, 'AI Suggestion');
       assert.ok(
-        aiBody.model === 'gemini-3.1-flash-lite' || aiBody.model === 'gemini-3.8-flash'
+        aiBody.model === 'gemini-3.1-flash-lite' ||
+          aiBody.model === 'gemini-3.8-flash' ||
+          aiBody.model === 'google/gemini-3.8-flash:free'
       );
       assert.ok(typeof aiBody.reply === 'string' && aiBody.reply.length > 0);
     } else {
@@ -283,7 +285,9 @@ describe('VOYEXA Live Server Security & API Integration Tests', () => {
     if (validPacking.ok) {
       assert.equal(packingBody.source, 'AI Suggestion');
       assert.ok(
-        packingBody.model === 'gemini-3.1-flash-lite' || packingBody.model === 'gemini-3.8-flash'
+        packingBody.model === 'gemini-3.1-flash-lite' ||
+          packingBody.model === 'gemini-3.8-flash' ||
+          packingBody.model === 'google/gemini-3.8-flash:free'
       );
       assert.ok(typeof packingBody.disclaimer === 'string' && packingBody.disclaimer.length > 20);
       assert.ok(Array.isArray(packingBody.items) && packingBody.items.length >= 4);
