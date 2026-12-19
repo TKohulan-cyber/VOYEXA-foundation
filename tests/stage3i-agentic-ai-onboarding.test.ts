@@ -55,7 +55,7 @@ Note: Verify opening hours and train passes locally.`;
     assert.ok(parsed.tripName.includes('(AI)'));
   });
 
-  it('parses a curated list of hidden gems in Ella into an actionable trip plan', () => {
+  it('rejects Ella "Local Eyes" tips list without day markers as non-itinerary', () => {
     const prompt = 'What hidden local gems should I visit around Ella, Sri Lanka?';
     const aiReply = `Here are hidden local gems around Ella, Sri Lanka:
 1. **Nine Arches Bridge** — Walk down from the ridge at sunrise for misty highland views.
@@ -63,10 +63,7 @@ Note: Verify opening hours and train passes locally.`;
 3. **Diyaluma Upper Pools** — Natural infinity rock pools above the waterfall.`;
 
     const parsed = parseActionableItinerary(aiReply, prompt, DESTINATIONS, SEED_PLACES);
-    assert.equal(parsed.isActionable, true);
-    assert.equal(parsed.destinationId, 'ella');
-    assert.equal(parsed.stops.length, 3);
-    assert.equal(parsed.stops[0].placeId, 'nine-arches-bridge');
+    assert.equal(parsed.isActionable, false);
   });
 
   it('parses prose-paragraph multi-day itineraries without bullet lists', () => {
@@ -93,24 +90,140 @@ Spend the afternoon exploring the whitewashed hilltop lanes of Pyrgos and tastin
     assert.equal(parsed.stops[1].dayNumber, 2);
   });
 
-  it('does NOT mark non-itinerary general packing or currency answers as actionable trips', () => {
-    const packingReply = `Here are high-altitude packing reminders:
-- Layered merino wool base layer for chilly nights.
-- Reusable insulated water bottle to stay hydrated.
-- High-SPF sunscreen and lip balm for strong mountain UV.`;
-
-    const parsedPacking = parseActionableItinerary(
-      packingReply,
-      'How should I pack for high altitude?',
+  it('accepts a single-day plan when paired with real time cues, and rejects a single Day marker with no time cues', () => {
+    const oneDayWithTimes = `**Day 1:** Kyoto Highlights
+- 07:30: **Fushimi Inari Taisha** — Early climb through vermilion torii gates.
+- Afternoon: **Nishiki Market** — Sample local street bites.
+- 7:00 PM: **Pontocho Alley** — Evening stroll beside the river.`;
+    const parsedValid = parseActionableItinerary(
+      oneDayWithTimes,
+      'Plan one day in Kyoto',
       DESTINATIONS,
       SEED_PLACES
     );
-    assert.equal(parsedPacking.isActionable, false);
+    assert.equal(parsedValid.isActionable, true);
+    assert.equal(parsedValid.stops.length, 3);
 
+    const oneDayNoTimes = `**Day 1:** Kyoto Overview
+- Visit a temple and explore local alleys.
+- Try regional tea and stroll past artisan shops.`;
+    const parsedNoTimes = parseActionableItinerary(
+      oneDayNoTimes,
+      'Tell me about Kyoto',
+      DESTINATIONS,
+      SEED_PLACES
+    );
+    assert.equal(parsedNoTimes.isActionable, false);
+  });
+
+  it('rejects Cusco packing list, Kyoto phrases (ja-JP), dress code/etiquette, budget tips, disclaimers, and >12 stops/day', () => {
+    // 1. Cusco high-altitude packing list (even with many bullets & places mentioned)
+    const cuscoPacking = `AI Suggestion — What to pack for high altitude in Cusco:
+**Clothing**
+- Moisture-wicking thermal base layer
+- Insulated fleece jacket
+- Waterproof windbreaker shell
+- Warm wool socks
+- Convertible hiking pants
+- Packable down vest
+- Breathable trekking shirt
+**Footwear**
+- Broken-in waterproof hiking boots
+- Camp sandals for hotel rest
+**Gear**
+- Daypack with rain cover
+- Reusable insulated water bottle
+- Polarized UV sunglasses
+- Trekking poles
+**Toiletries**
+- High-SPF sunscreen
+- Moisturizing lip balm
+**Documents**
+- Passport copy
+- Travel insurance card`;
+    assert.equal(
+      parseActionableItinerary(cuscoPacking, 'High-altitude packing list for Cusco', DESTINATIONS, SEED_PLACES)
+        .isActionable,
+      false
+    );
+
+    // 2. Kyoto markets/transport phrase list with language code (ja-JP)
+    const kyotoPhrases = `AI Suggestion — Helpful Kyoto Market & Transport Phrases:
+- "Ikura desu ka?" (ja-JP) — How much is this?
+- "Kore o kudasai" (ja-JP) — Please give me this.
+- "Sumimasen, eki wa doko desu ka?" (ja-JP) — Excuse me, where is the station?
+- "Kono densha wa Kyoto ni ikimasu ka?" (ja-JP) — Does this train go to Kyoto?
+- "Oishii desu!" (ja-JP) — Delicious!
+- "Arigatou gozaimasu" (ja-JP) — Thank you very much.
+- "Eigo no menyu wa arimasu ka?" (ja-JP) — Do you have an English menu?
+- "Kippu o kaitai desu" (ja-JP) — I would like to buy a ticket.
+- "Toire wa doko desu ka?" (ja-JP) — Where is the restroom?
+- "Chotto matte kudasai" (ja-JP) — Please wait a moment.`;
+    assert.equal(
+      parseActionableItinerary(kyotoPhrases, 'Useful Kyoto phrases for markets and trains', DESTINATIONS, SEED_PLACES)
+        .isActionable,
+      false
+    );
+
+    // 3. Kyoto temple dress code / etiquette & tipping
+    const kyotoDressCode = `AI Suggestion — Kyoto Temple Dress Code, Etiquette and Tipping:
+- Cover shoulders and knees before entering temple halls.
+- Remove shoes at wooden entry steps and carry them in the provided bag.
+- Keep voices low inside shrines and gardens.
+- No flash photography inside historic interiors.
+- Tipping is not customary at Kyoto restaurants or taxis.
+- Follow Do's & Don'ts signage near geisha districts.
+- Bow politely at torii gates.
+- Avoid eating while walking on crowded shrine paths.
+- Carry a small towel for purification basins.
+- Dress in slip-on footwear for easy temple visits.
+- Respect photography restrictions along Hanamikoji street.`;
+    assert.equal(
+      parseActionableItinerary(kyotoDressCode, 'Kyoto temple dress code and customs', DESTINATIONS, SEED_PLACES)
+        .isActionable,
+      false
+    );
+
+    // 4. Multi-currency & travel budget tips
+    const budgetTips = `AI Suggestion — Multi-Currency & Travel Budget Tips:
+- Tips for managing JPY and USD cash at small Kyoto stalls.
+- Saving money on transit by walking between nearby districts.
+- Track daily spending across cards and offline receipts.
+- Note: VOYEXA shows no live prices; verify rates directly.`;
+    assert.equal(
+      parseActionableItinerary(budgetTips, 'Multi-currency travel budget tips for Japan', DESTINATIONS, SEED_PLACES)
+        .isActionable,
+      false
+    );
+
+    // 5. Guardrail disclaimer without day structure
+    const disclaimerReply = `AI Suggestion — Important Reminders:
+- Check official travel sites; there are no live prices shown here.
+- This guidance is not medical advice; consult a licensed doctor locally.`;
+    assert.equal(
+      parseActionableItinerary(disclaimerReply, 'General Kyoto trip advice', DESTINATIONS, SEED_PLACES)
+        .isActionable,
+      false
+    );
+
+    // 6. Implausibly high stop count (> 12 stops in a single day)
+    const overcrowdedDay = [
+      'Day 1: Kyoto Marathon Walk',
+      ...Array.from({ length: 14 }, (_, i) => `- ${String(7 + (i % 12)).padStart(2, '0')}:00: Stop ${i + 1} — Quick visit.`),
+    ].join('\n');
+    assert.equal(
+      parseActionableItinerary(overcrowdedDay, 'Plan a 1-day Kyoto trip', DESTINATIONS, SEED_PLACES)
+        .isActionable,
+      false
+    );
+
+    // 7. Short welcome message
     const shortWelcome =
       'Welcome to VOYEXA AI. Ask me in any language for itinerary ideas or budgeting guidance.';
-    const parsedWelcome = parseActionableItinerary(shortWelcome, undefined, DESTINATIONS, SEED_PLACES);
-    assert.equal(parsedWelcome.isActionable, false);
+    assert.equal(
+      parseActionableItinerary(shortWelcome, undefined, DESTINATIONS, SEED_PLACES).isActionable,
+      false
+    );
   });
 
   it('builds a valid Trip and AI-Suggestion-tagged ItineraryItems ready for My Trips and Firestore sync', () => {

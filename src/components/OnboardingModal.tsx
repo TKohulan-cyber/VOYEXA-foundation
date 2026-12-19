@@ -195,6 +195,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
   };
 
   const [stepIndex, setStepIndex] = useState<number>(getInitialStepIndex);
+  const [slideDirection, setSlideDirection] = useState<'enter' | 'forward' | 'back'>('enter');
   const [selectedPersona, setSelectedPersona] = useState<MissionPersonaId>(currentPersona);
 
   // Strict Age Gate & Simulated Email OTP state
@@ -381,13 +382,25 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
   const slide = !isAgeGateStep && !isMissionStep ? ONBOARDING_SLIDES[stepIndex] : null;
   const isFirst = stepIndex === 0;
 
+  const goToStep = (nextIdx: number) => {
+    setSlideDirection(nextIdx >= stepIndex ? 'forward' : 'back');
+    setStepIndex(nextIdx);
+  };
+
+  const stepTransitionClass =
+    slideDirection === 'forward'
+      ? 'voyexa-slide-forward'
+      : slideDirection === 'back'
+      ? 'voyexa-slide-back'
+      : 'voyexa-page-enter';
+
   const handlePrimaryAction = () => {
     if (isAgeGateStep) {
       if (!validateAgeGate()) return;
       if (isAgeGateOnlyPicker) {
         onComplete(selectedPersona, buildTrustedSetup());
       } else {
-        setStepIndex(MISSION_STEP_INDEX);
+        goToStep(MISSION_STEP_INDEX);
       }
       return;
     }
@@ -395,27 +408,27 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
       onComplete(selectedPersona, buildTrustedSetup());
       return;
     }
-    setStepIndex((prev) => Math.min(TOTAL_STEPS - 1, prev + 1));
+    goToStep(Math.min(TOTAL_STEPS - 1, stepIndex + 1));
   };
 
   const handleTabSelect = (idx: number) => {
     if (idx > AGE_GATE_STEP_INDEX && stepIndex <= AGE_GATE_STEP_INDEX) {
       if (!validateAgeGate()) {
-        setStepIndex(AGE_GATE_STEP_INDEX);
+        goToStep(AGE_GATE_STEP_INDEX);
         return;
       }
     }
-    setStepIndex(idx);
+    goToStep(idx);
   };
 
   return (
     <div
-      className="voyexa-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-[#0B1F3B]/80 p-3 backdrop-blur-md sm:p-6"
+      className="voyexa-entrance-backdrop fixed inset-0 z-50 flex items-center justify-center bg-[#0B1F3B]/80 p-3 backdrop-blur-md transition-opacity duration-300 sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-labelledby="voyexa-onboarding-title"
     >
-      <div className="voyexa-modal-panel voyexa-royal-hero-card relative flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-white/15 text-[#F5F7FA] shadow-2xl">
+      <div className="voyexa-entrance-panel voyexa-royal-hero-card relative flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-white/15 text-[#F5F7FA] shadow-2xl transition-transform duration-300 ease-out">
         {/* Subtle ambient cyan radial highlight */}
         <div
           aria-hidden="true"
@@ -462,9 +475,9 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
         {/* Scrollable Content Body */}
         <div className="relative flex-1 overflow-y-auto px-5 py-6 sm:px-7 sm:py-7">
           {slide ? (
-            <div key={stepIndex} className="voyexa-page-enter">
-              <div className="mb-5 flex items-center gap-4">
-                <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-[#00D4FF]/30 bg-white/10 shadow-lg backdrop-blur-md">
+            <div key={stepIndex} className={stepTransitionClass}>
+              <div className="voyexa-entrance-item voyexa-entrance-delay-1 mb-5 flex items-center gap-4">
+                <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-[#00D4FF]/30 bg-white/10 shadow-lg backdrop-blur-md transition-transform duration-300 ease-out">
                   {slide.icon === 'world' && <Globe2 className="h-8 w-8 text-[#00D4FF]" />}
                   {slide.icon === 'ai' && <Sparkles className="h-8 w-8 text-[#00D4FF]" />}
                   {slide.icon === 'family' && <Users className="h-8 w-8 text-[#00D4FF]" />}
@@ -484,7 +497,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 </div>
               </div>
 
-              <p className="text-sm leading-relaxed text-[#F5F7FA]/85 sm:text-[15px]">
+              <p className="voyexa-entrance-item voyexa-entrance-delay-2 text-sm leading-relaxed text-[#F5F7FA]/85 sm:text-[15px]">
                 {slide.subtitle}
               </p>
 
@@ -492,7 +505,9 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 {slide.highlights.map((item, idx) => (
                   <div
                     key={item.label}
-                    className="rounded-2xl border border-white/12 bg-white/[0.06] p-4 backdrop-blur-sm"
+                    className={`voyexa-entrance-item ${
+                      idx === 0 ? 'voyexa-entrance-delay-3' : 'voyexa-entrance-delay-4'
+                    } rounded-2xl border border-white/12 bg-white/[0.06] p-4 backdrop-blur-sm transition-colors duration-200 hover:bg-white/[0.09]`}
                   >
                     <div className="mb-1.5 flex items-center gap-2">
                       {slide.icon === 'world' && idx === 0 && (
@@ -527,7 +542,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
               </div>
             </div>
           ) : isAgeGateStep ? (
-            <div key="age-gate-step" className="voyexa-page-enter space-y-5">
+            <div key="age-gate-step" className={`${stepTransitionClass} space-y-5`}>
               <div>
                 <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-[#00D4FF]">
                   AGE GATE &amp; TRUSTED CIRCLE
@@ -848,7 +863,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
               </div>
             </div>
           ) : (
-            <div key="mission-step" className="voyexa-page-enter space-y-5">
+            <div key="mission-step" className={`${stepTransitionClass} space-y-5`}>
               <div>
                 <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-[#00D4FF]">
                   {VOYEXA_IDENTITY_TAGLINE}
@@ -942,7 +957,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                     className="flex min-h-[44px] min-w-[26px] touch-manipulation items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00D4FF]"
                   >
                     <span
-                      className={`block h-2 rounded-full transition-all ${
+                      className={`block h-2 rounded-full transition-all duration-300 ease-out ${
                         active ? 'w-7 bg-[#00D4FF]' : 'w-2 bg-white/30 hover:bg-white/50'
                       }`}
                     />
@@ -963,9 +978,9 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 type="button"
                 onClick={() => {
                   setGateError(null);
-                  setStepIndex((prev) => Math.max(0, prev - 1));
+                  goToStep(Math.max(0, stepIndex - 1));
                 }}
-                className="inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-4 text-sm font-semibold text-white transition-all hover:bg-white/15 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00D4FF]"
+                className="inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-4 text-sm font-semibold text-white transition-all duration-200 ease-out hover:bg-white/15 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00D4FF]"
               >
                 <ArrowLeft className="h-4 w-4" />
                 <span>Back</span>
@@ -975,7 +990,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
             <button
               type="button"
               onClick={handlePrimaryAction}
-              className="inline-flex min-h-[44px] touch-manipulation items-center gap-2 rounded-xl bg-[#00D4FF] px-5 text-sm font-bold text-[#0B1F3B] shadow-lg shadow-[#00D4FF]/20 transition-all hover:bg-[#33DFFF] active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              className="inline-flex min-h-[44px] touch-manipulation items-center gap-2 rounded-xl bg-[#00D4FF] px-5 text-sm font-bold text-[#0B1F3B] shadow-lg shadow-[#00D4FF]/20 transition-all duration-200 ease-out hover:bg-[#33DFFF] active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             >
               <span>
                 {isMissionOnlyPicker

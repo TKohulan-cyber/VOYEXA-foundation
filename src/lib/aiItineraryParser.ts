@@ -54,11 +54,94 @@ const NON_STOP_PREFIXES = [
   'verify:',
 ];
 
-const TRAVEL_INTENT_PATTERN =
-  /\b(itinerary|day\s*1|day\s*2|walk|walking|route|trip|visit|explore|hidden gems?|places?|stops?|shrine|temple|market|cafe|café|restaurant|museum|beach|trail|hike|viewpoint|palace|garden|district|old town|quarter|neighborhood|neighbourhood|lagoon|caldera|park|alley|street|bazaar|waterfall)\b/i;
+const MAX_STOPS_PER_DAY = 12;
+
+const TIME_CUE_PATTERN =
+  /\b(?:[01]?\d|2[0-3]):[0-5]\d\b|\b(?:1[0-2]|0?[1-9])(?::[0-5]\d)?\s*(?:am|pm)\b|\b(?:early\s+morning|late\s+morning|morning|midday|noon|lunch|late\s+afternoon|afternoon|sunset|evening|dinner|night|sunrise)\s*(?:\([^)]*\))?\s*[:\-–—]/im;
+
+const PACKING_STRONG_PATTERN =
+  /\b(packing\s+list|what\s+to\s+pack|packing\s+checklist|pack\s+for\s+high|pack\s+for\s+your)\b/i;
+const PACKING_CATEGORY_PATTERN =
+  /\b(clothing|gear|footwear|toiletries|documents|what\s+to\s+pack|packing)\b/i;
+const PACKING_CATEGORY_GLOBAL_PATTERN =
+  /\b(clothing|gear|footwear|toiletries|documents|what\s+to\s+pack|packing)\b/gi;
+
+const LANGUAGE_CODE_TAG_PATTERN = /\([a-z]{2}-[A-Z]{2}\)/;
+const PHRASE_LIST_PATTERN = /\bphrases?\b/i;
+
+const ETIQUETTE_PATTERN =
+  /\b(tipping|etiquette|customs|dress\s+code|do['’]?s\s*(?:&|and)\s*don['’]?ts|etiquette\s+and\s+tipping)\b/i;
+
+const BUDGET_TIPS_PATTERN =
+  /\b(multi[- ]currency|saving\s+money|tips\s+for\s+managing|travel\s+budget\s+tips)\b/i;
+
+const DISCLAIMER_WITHOUT_DAYS_PATTERN = /\b(no\s+live\s+prices|medical\s+advice)\b/i;
 
 const NON_ITINERARY_ONLY_PATTERN =
   /\b(packing list|what to pack|currency|exchange rate|fx rate|emergency number|ambulance|police|hospital|clinic|medical|diagnosis|medication|symptom|passport|visa requirement)\b/i;
+
+function isRejectedAsNonItinerary(
+  assistantText: string,
+  userPrompt: string | undefined,
+  distinctDayCount: number
+): boolean {
+  const combined = `${userPrompt ?? ''}\n${assistantText}`;
+  const promptText = userPrompt ?? '';
+
+  // Packing lists (prompt or body signals)
+  if (PACKING_STRONG_PATTERN.test(combined)) {
+    return true;
+  }
+  const packingMatches = new Set(
+    (assistantText.match(PACKING_CATEGORY_GLOBAL_PATTERN) ?? []).map((m) => m.toLowerCase())
+  );
+  if (packingMatches.size >= 2) {
+    return true;
+  }
+  if (
+    distinctDayCount < 2 &&
+    (PACKING_CATEGORY_PATTERN.test(promptText) || PACKING_CATEGORY_PATTERN.test(assistantText))
+  ) {
+    return true;
+  }
+
+  // Phrase lists (quoted phrases with language tags like "(ja-JP)" or "Phrase"/"Phrases")
+  if (LANGUAGE_CODE_TAG_PATTERN.test(assistantText)) {
+    return true;
+  }
+  if (
+    PHRASE_LIST_PATTERN.test(combined) &&
+    (distinctDayCount < 2 || PHRASE_LIST_PATTERN.test(promptText))
+  ) {
+    return true;
+  }
+
+  // Etiquette, tipping, customs, dress code, Do's & Don'ts
+  if (
+    ETIQUETTE_PATTERN.test(combined) &&
+    (distinctDayCount < 2 || ETIQUETTE_PATTERN.test(promptText))
+  ) {
+    return true;
+  }
+
+  // Budget / multi-currency advice
+  if (
+    BUDGET_TIPS_PATTERN.test(combined) &&
+    (distinctDayCount < 2 || BUDGET_TIPS_PATTERN.test(promptText))
+  ) {
+    return true;
+  }
+
+  // Guardrail disclaimers without real multi-day structure
+  if (distinctDayCount === 0 && DISCLAIMER_WITHOUT_DAYS_PATTERN.test(assistantText)) {
+    return true;
+  }
+  if (distinctDayCount < 2 && NON_ITINERARY_ONLY_PATTERN.test(promptText)) {
+    return true;
+  }
+
+  return false;
+}
 
 function normalizeText(value: string): string {
   return value
@@ -382,24 +465,27 @@ export function parseActionableItinerary(
 
   let currentDay = 1;
   let explicitDayHeaders = 0;
+  const distinctDayNumbers = new Set<number>();
   let maxDaySeen = 1;
   const stopsByDayCount = new Map<number, number>();
   const dayHeaderSubtitles = new Map<number, string>();
   const dayProseLines = new Map<number, string[]>();
   const parsedStops: ParsedAiStop[] = [];
+  const MAX_SCAN_STOPS = 60;
 
   for (const rawLine of lines) {
     const cleanLine = stripMarkdown(rawLine);
 
-    // Detect "Day 1", "Day 2: Arashiyama & Temples", "### Day 3 - Food Tour", "1. Day 1: ..."
+    // Detect "Day 1", "**Day 1**", "Day 2: Arashiyama & Temples", "### Day 3 - Food Tour", "1. Day 1: ..."
     const dayHeaderMatch = cleanLine.match(
-      /^(?:\d{1,2}[.)]\s+)?day\s+(\d{1,2})\b(?:\s*[:\-–—]\s*(.*))?$/i
+      /^(?:\d{1,2}[.)]\s+)?day\s+(\d{1,2})\b(?:\s*\([^)]*\))?(?:\s*[:\-–—]\s*(.*))?$/i
     );
     if (dayHeaderMatch) {
       const parsedDay = Math.max(1, Math.min(10, Number(dayHeaderMatch[1])));
       currentDay = parsedDay;
       maxDaySeen = Math.max(maxDaySeen, parsedDay);
       explicitDayHeaders++;
+      distinctDayNumbers.add(parsedDay);
       const subtitle = (dayHeaderMatch[2] ?? '').trim();
       if (subtitle.length >= 3) {
         dayHeaderSubtitles.set(parsedDay, subtitle);
@@ -420,6 +506,7 @@ export function parseActionableItinerary(
         currentDay = inlineDay;
         maxDaySeen = Math.max(maxDaySeen, inlineDay);
         explicitDayHeaders++;
+        distinctDayNumbers.add(inlineDay);
       }
 
       const parsed = parseStopLine(effectiveText);
@@ -440,7 +527,7 @@ export function parseActionableItinerary(
         longitude: matchedPlace?.longitude ?? destination.longitude,
       });
 
-      if (parsedStops.length >= 24) break;
+      if (parsedStops.length >= MAX_SCAN_STOPS) break;
       continue;
     }
 
@@ -464,7 +551,7 @@ export function parseActionableItinerary(
         latitude: matchedPlace?.latitude ?? destination.latitude,
         longitude: matchedPlace?.longitude ?? destination.longitude,
       });
-      if (parsedStops.length >= 24) break;
+      if (parsedStops.length >= MAX_SCAN_STOPS) break;
       continue;
     }
 
@@ -510,42 +597,51 @@ export function parseActionableItinerary(
     }
   }
 
-  // Decide whether this response is genuinely actionable as a Trip/Itinerary
+  // Decide whether this response is genuinely actionable as a day-by-day Trip/Itinerary
   const combinedPromptAndText = `${userPrompt ?? ''}\n${assistantText}`;
-  const hasTravelIntent = TRAVEL_INTENT_PATTERN.test(combinedPromptAndText);
-  const looksLikeNonItineraryUtility =
-    explicitDayHeaders === 0 &&
-    NON_ITINERARY_ONLY_PATTERN.test(userPrompt ?? '') &&
-    !/\b(itinerary|walk|day\s*\d|places?\s+to\s+visit|hidden\s+gems?|trip\s+plan)\b/i.test(
-      combinedPromptAndText
-    );
+  const strippedAssistantText = lines.map(stripMarkdown).join('\n');
+  const hasRealTimeCues = TIME_CUE_PATTERN.test(strippedAssistantText);
+  const distinctDayCount = distinctDayNumbers.size;
+
+  const hasStrongItinerarySignal =
+    distinctDayCount >= 2 || (distinctDayCount >= 1 && hasRealTimeCues);
+
+  const rejectedByNegativeGuard = isRejectedAsNonItinerary(
+    strippedAssistantText,
+    userPrompt,
+    distinctDayCount
+  );
+
+  // Reject implausibly high stop counts (> 12 stops per day)
+  const inferredDaysCount = Math.max(
+    maxDaySeen,
+    distinctDayCount >= 1
+      ? Math.max(
+          distinctDayCount,
+          (() => {
+            const promptDaysMatch = combinedPromptAndText.match(/\b(\d{1,2})\s*[- ]?days?\b/i);
+            return promptDaysMatch ? Math.max(1, Math.min(10, Number(promptDaysMatch[1]))) : 1;
+          })()
+        )
+      : 1
+  );
+  const maxStopsInAnyDay = Math.max(0, ...Array.from(stopsByDayCount.values()));
+  const exceedsStopDensityLimit =
+    maxStopsInAnyDay > MAX_STOPS_PER_DAY ||
+    parsedStops.length > inferredDaysCount * MAX_STOPS_PER_DAY;
 
   const isActionable =
-    !looksLikeNonItineraryUtility &&
-    ((explicitDayHeaders >= 1 && parsedStops.length >= 1) ||
-      (hasTravelIntent && parsedStops.length >= 2));
+    hasStrongItinerarySignal &&
+    !rejectedByNegativeGuard &&
+    !exceedsStopDensityLimit &&
+    parsedStops.length >= 1;
 
   if (!isActionable) {
     return emptyResult;
   }
 
-  // Infer total days count
-  const promptDaysMatch = combinedPromptAndText.match(/\b(\d{1,2})\s*[- ]?days?\b/i);
-  const hintedDays = promptDaysMatch ? Math.max(1, Math.min(10, Number(promptDaysMatch[1]))) : 1;
-  const daysCount = Math.max(maxDaySeen, explicitDayHeaders > 0 ? hintedDays : 1);
-
-  // If user asked for e.g. a 3-day trip with 6 stops but no explicit Day headers, distribute stops evenly across days
-  const distributedStops: ParsedAiStop[] =
-    explicitDayHeaders === 0 && daysCount > 1 && parsedStops.length >= daysCount
-      ? parsedStops.map((stop, idx) => {
-          const dayNumber = Math.min(daysCount, Math.floor((idx * daysCount) / parsedStops.length) + 1);
-          return {
-            ...stop,
-            dayNumber,
-            startTime: DEFAULT_SLOTS[idx % Math.ceil(parsedStops.length / daysCount) % DEFAULT_SLOTS.length],
-          };
-        })
-      : parsedStops;
+  const daysCount = inferredDaysCount;
+  const distributedStops: ParsedAiStop[] = parsedStops;
 
   const budgetTier = inferBudgetTier(combinedPromptAndText);
   const purpose = inferPurpose(combinedPromptAndText);

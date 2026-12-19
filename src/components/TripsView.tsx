@@ -70,6 +70,7 @@ import {
 import { optimizeDayRoute } from '../lib/routeOptimizer';
 import { DecryptedResearchContent } from '../lib/researchNotebook';
 import { calculateAge, getTripDurationDays } from '../lib/storage';
+import { ExpenseCategoryBreakdownCard } from './ExpenseCategoryBreakdownCard';
 import { ItineraryPrintExportModal } from './ItineraryPrintExportModal';
 import { TripPosterModal } from './TripPosterModal';
 import {
@@ -490,6 +491,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
   };
 
   // Budget & FX Form
+  const expenseTitleInputRef = useRef<HTMLInputElement | null>(null);
   const receiptInputRef = useRef<HTMLInputElement | null>(null);
   const [expTitle, setExpTitle] = useState('');
   const [expCategory, setExpCategory] = useState<Expense['category']>('Food & Dining');
@@ -664,14 +666,6 @@ export const TripsView: React.FC<TripsViewProps> = ({
     () => tripExpenses.reduce((sum, e) => sum + e.amountConverted, 0),
     [tripExpenses]
   );
-
-  const categoryTotals = useMemo(() => {
-    const map: Record<string, number> = {};
-    tripExpenses.forEach((e) => {
-      map[e.category] = (map[e.category] ?? 0) + e.amountConverted;
-    });
-    return Object.entries(map).sort((a, b) => b[1] - a[1]);
-  }, [tripExpenses]);
 
   const monthlyInsights = useMemo(() => {
     const map: Record<string, number> = {};
@@ -2171,6 +2165,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
                   </h3>
                   <div className="mt-4 grid gap-3 sm:grid-cols-2">
                     <input
+                      ref={expenseTitleInputRef}
                       type="text"
                       required
                       value={expTitle}
@@ -2366,36 +2361,18 @@ export const TripsView: React.FC<TripsViewProps> = ({
                   onOpenAiConcierge={onOpenAiConcierge}
                 />
 
-                <div className="rounded-2xl border border-slate-200 dark:border-[#1E3A63] bg-white dark:bg-[#112A4D] p-6">
-                  <h3 className="font-display text-base font-bold text-[#0B1F3B] dark:text-[#F5F7FA]">
-                    Category Breakdown & Monthly Insights
-                  </h3>
-                  {categoryTotals.length === 0 ? (
-                    <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">Log expenses to see category splits.</p>
-                  ) : (
-                    <div className="mt-4 space-y-3">
-                      {categoryTotals.map(([cat, amount]) => {
-                        const pct = totalSpentBase > 0 ? Math.round((amount / totalSpentBase) * 100) : 0;
-                        return (
-                          <div key={cat}>
-                            <div className="flex justify-between text-xs font-medium text-[#0B1F3B] dark:text-[#F5F7FA]">
-                              <span>{cat}</span>
-                              <span className="font-mono tabular-nums">
-                                {activeTrip.currency} {amount.toFixed(2)} ({pct}%)
-                              </span>
-                            </div>
-                            <div className="mt-1 h-1.5 w-full rounded-full bg-slate-100 dark:bg-[#0E2444]">
-                              <div
-                                className="h-full rounded-full bg-[#0B1F3B]"
-                                style={{ width: `${pct}%` }}
-                              />
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-
+                <ExpenseCategoryBreakdownCard
+                  currency={activeTrip.currency}
+                  budgetLimit={activeTrip.budgetLimit}
+                  tripExpenses={tripExpenses}
+                  onFocusLogExpense={() => {
+                    expenseTitleInputRef.current?.scrollIntoView({
+                      behavior: 'smooth',
+                      block: 'center',
+                    });
+                    expenseTitleInputRef.current?.focus();
+                  }}
+                >
                   {activeTrip.isShared && payerBreakdown.length > 0 && (
                     <div className="mt-5 border-t border-slate-100 dark:border-[#1E3A63] pt-4">
                       <p className="text-xs font-semibold uppercase tracking-wider text-[#0284C7] dark:text-[#00D4FF]">
@@ -2452,7 +2429,7 @@ export const TripsView: React.FC<TripsViewProps> = ({
                       </div>
                     </div>
                   )}
-                </div>
+                </ExpenseCategoryBreakdownCard>
               </div>
             </div>
           )}

@@ -217,7 +217,7 @@ export const BespokeEnquiryCard: React.FC<BespokeEnquiryCardProps> = ({
                   )}
                   <div className="whitespace-pre-wrap break-words">{msg.content}</div>
 
-                  {msg.role === 'assistant' && msg.parsedPlan && onSaveAiTrip && (
+                  {msg.role === 'assistant' && msg.parsedPlan?.isActionable && onSaveAiTrip && (
                     <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/15 pt-3">
                       <div className="text-xs text-slate-200">
                         <span className="font-semibold text-white">
