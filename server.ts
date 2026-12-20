@@ -19,9 +19,16 @@ const GEMINI_PRIMARY_MODEL = 'gemini-3.1-flash-lite';
 const GEMINI_FALLBACK_MODEL = 'gemini-3.8-flash';
 const GEMINI_MODELS = [GEMINI_PRIMARY_MODEL, GEMINI_FALLBACK_MODEL] as const;
 const OPENROUTER_API_URL = 'https://openrouter.ai/api/v1/chat/completions';
-const OPENROUTER_PRIMARY_MODEL = 'google/gemma-4-31b-it:free';
-const OPENROUTER_FALLBACK_MODEL = 'openrouter/free';
-const OPENROUTER_FREE_MODELS = [OPENROUTER_PRIMARY_MODEL, OPENROUTER_FALLBACK_MODEL] as const;
+const OPENROUTER_PER_REQUEST_TIMEOUT_MS = 12_000;
+const OPENROUTER_FREE_MODELS = [
+  'google/gemma-4-26b-a4b-it:free',
+  'qwen/qwen3.6-plus:free',
+  'openai/gpt-oss-120b:free',
+  'nvidia/nemotron-3-ultra-550b-a55b:free',
+  'google/gemma-4-31b-it:free',
+  'openrouter/free',
+] as const;
+const OPENROUTER_RETRYABLE_STATUSES = new Set([404, 408, 429, 500, 502, 503, 504]);
 const app = express();
 
 app.set('trust proxy', 1);
@@ -229,27 +236,38 @@ async function callOpenRouterChat(
       body.response_format = { type: 'json_object' };
     }
 
-    const res = await fetch(OPENROUTER_API_URL, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-        'HTTP-Referer': process.env.APP_URL?.trim() || 'https://voyexa-foundation.netlify.app',
-        'X-Title': 'VOYEXA',
-      },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(45_000),
-    });
+    const controller = new AbortController();
+    const timeoutHandle = setTimeout(() => {
+      controller.abort(
+        new Error(`OpenRouter request timed out after ${OPENROUTER_PER_REQUEST_TIMEOUT_MS}ms (model=${model})`)
+      );
+    }, OPENROUTER_PER_REQUEST_TIMEOUT_MS);
 
-    const rawBody = await res.text();
-    let parsed: OpenRouterCompletionResponse | null = null;
     try {
-      parsed = JSON.parse(rawBody) as OpenRouterCompletionResponse;
-    } catch {
-      parsed = null;
-    }
+      const res = await fetch(OPENROUTER_API_URL, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+          'HTTP-Referer': process.env.APP_URL?.trim() || 'https://voyexa-foundation.netlify.app',
+          'X-Title': 'VOYEXA',
+        },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
 
-    return { res, rawBody, parsed };
+      const rawBody = await res.text();
+      let parsed: OpenRouterCompletionResponse | null = null;
+      try {
+        parsed = JSON.parse(rawBody) as OpenRouterCompletionResponse;
+      } catch {
+        parsed = null;
+      }
+
+      return { res, rawBody, parsed };
+    } finally {
+      clearTimeout(timeoutHandle);
+    }
   };
 
   let lastError: unknown;
@@ -275,12 +293,16 @@ async function callOpenRouterChat(
         if (attempt.res.status === 401 || attempt.res.status === 403) {
           throw err;
         }
+        if (OPENROUTER_RETRYABLE_STATUSES.has(attempt.res.status)) {
+          continue;
+        }
         continue;
       }
 
       const content = extractOpenRouterMessageText(attempt.parsed?.choices?.[0]?.message?.content);
       if (!content.trim()) {
         lastError = new Error(`OpenRouter returned an empty response (model=${model}).`);
+        console.error(`OpenRouter empty response (model=${model}) — trying next free model.`);
         continue;
       }
 
@@ -290,11 +312,16 @@ async function callOpenRouterChat(
       };
     } catch (error: unknown) {
       lastError = error;
-      const errObj = error as { status?: number };
+      const errObj = error as { status?: number; name?: string };
       if (errObj?.status === 401 || errObj?.status === 403) {
         throw error;
       }
-      console.error(`OpenRouter API Error (model=${model}):`, getSafeGeminiErrorMessage(error));
+      const isTimeout = errObj?.name === 'AbortError' || errObj?.name === 'TimeoutError';
+      console.error(
+        `OpenRouter ${isTimeout ? 'timeout' : 'error'} (model=${model}):`,
+        getSafeGeminiErrorMessage(error)
+      );
+      // Immediately proceed to next free model in the rotation chain
     }
   }
 

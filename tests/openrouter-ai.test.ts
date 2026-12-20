@@ -42,17 +42,18 @@ test('generateAiText routes through OpenRouter primary free model when OPENROUTE
     url: string;
     headers: Record<string, string>;
     body: Record<string, unknown>;
+    hasSignal: boolean;
   }> = [];
 
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     const headers = (init?.headers ?? {}) as Record<string, string>;
     const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
-    capturedCalls.push({ url, headers, body });
+    capturedCalls.push({ url, headers, body, hasSignal: Boolean(init?.signal) });
 
     return new Response(
       JSON.stringify({
-        model: 'google/gemma-4-31b-it:free',
+        model: String(body.model || 'google/gemma-4-26b-a4b-it:free'),
         choices: [
           {
             message: {
@@ -73,13 +74,14 @@ test('generateAiText routes through OpenRouter primary free model when OPENROUTE
 
     const res1 = await generateAiText('System rules here', 'Best morning tip for Kyoto?');
     assert.equal(res1.provider, 'openrouter');
-    assert.equal(res1.model, 'google/gemma-4-31b-it:free');
+    assert.equal(res1.model, 'google/gemma-4-26b-a4b-it:free');
     assert.ok(res1.text.includes('Kyoto temples'));
     assert.equal(capturedCalls.length, 1);
     assert.equal(capturedCalls[0].url, 'https://openrouter.ai/api/v1/chat/completions');
     assert.equal(capturedCalls[0].headers.Authorization, 'Bearer sk-or-v1-test-openrouter-key');
     assert.equal(capturedCalls[0].headers['Content-Type'], 'application/json');
-    assert.equal(capturedCalls[0].body.model, 'google/gemma-4-31b-it:free');
+    assert.equal(capturedCalls[0].hasSignal, true, 'Must attach AbortController signal for per-request timeout');
+    assert.equal(capturedCalls[0].body.model, 'google/gemma-4-26b-a4b-it:free');
     assert.deepEqual(capturedCalls[0].body.messages, [
       { role: 'system', content: 'System rules here' },
       { role: 'user', content: 'Best morning tip for Kyoto?' },
@@ -93,7 +95,7 @@ test('generateAiText routes through OpenRouter primary free model when OPENROUTE
     assert.equal(res2.provider, 'openrouter');
     assert.equal(capturedCalls.length, 2);
     assert.equal(capturedCalls[1].headers.Authorization, 'Bearer sk-or-v1-fallback-in-gemini-env');
-    assert.equal(capturedCalls[1].body.model, 'google/gemma-4-31b-it:free');
+    assert.equal(capturedCalls[1].body.model, 'google/gemma-4-26b-a4b-it:free');
   } finally {
     globalThis.fetch = origFetch;
     if (prevOpenRouter === undefined) delete process.env.OPENROUTER_API_KEY;
@@ -103,32 +105,45 @@ test('generateAiText routes through OpenRouter primary free model when OPENROUTE
   }
 });
 
-test('generateAiText falls back from google/gemma-4-31b-it:free to openrouter/free on 404/429/503 errors', async () => {
+test('generateAiText rotates across free models on 429, 502, timeout/AbortError, and network failures until one succeeds', async () => {
   const prevOpenRouter = process.env.OPENROUTER_API_KEY;
   const origFetch = globalThis.fetch;
   const requestedModels: string[] = [];
 
   globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body ?? '{}')) as { model?: string };
-    requestedModels.push(String(body.model || ''));
+    const model = String(body.model || '');
+    requestedModels.push(model);
 
-    if (body.model === 'google/gemma-4-31b-it:free') {
-      return new Response(
-        JSON.stringify({
-          error: { message: 'Temporary rate limit on primary free model', code: 429 },
-        }),
-        { status: 429, headers: { 'Content-Type': 'application/json' } }
-      );
+    if (model === 'google/gemma-4-26b-a4b-it:free') {
+      return new Response(JSON.stringify({ error: { message: 'Provider returned error', code: 429 } }), {
+        status: 429,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (model === 'qwen/qwen3.6-plus:free') {
+      return new Response(JSON.stringify({ error: { message: 'Bad Gateway', code: 502 } }), {
+        status: 502,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (model === 'openai/gpt-oss-120b:free') {
+      const abortErr = new Error('The operation was aborted due to timeout');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
+    if (model === 'nvidia/nemotron-3-ultra-550b-a55b:free') {
+      throw new TypeError('fetch failed');
     }
 
     return new Response(
       JSON.stringify({
-        model: 'openrouter/free',
+        model,
         choices: [
           {
             message: {
               role: 'assistant',
-              content: 'AI Suggestion: Fallback free router response.',
+              content: 'AI Suggestion: Fallback model succeeded cleanly.',
             },
           },
         ],
@@ -141,9 +156,55 @@ test('generateAiText falls back from google/gemma-4-31b-it:free to openrouter/fr
     process.env.OPENROUTER_API_KEY = 'sk-or-v1-fallback-test';
     const result = await generateAiText('System rules', 'Suggest a day trip from Tokyo');
     assert.equal(result.provider, 'openrouter');
-    assert.equal(result.model, 'openrouter/free');
-    assert.ok(result.text.includes('Fallback free router response'));
-    assert.deepEqual(requestedModels, ['google/gemma-4-31b-it:free', 'openrouter/free']);
+    assert.equal(result.model, 'google/gemma-4-31b-it:free');
+    assert.ok(result.text.includes('Fallback model succeeded'));
+    assert.deepEqual(requestedModels, [
+      'google/gemma-4-26b-a4b-it:free',
+      'qwen/qwen3.6-plus:free',
+      'openai/gpt-oss-120b:free',
+      'nvidia/nemotron-3-ultra-550b-a55b:free',
+      'google/gemma-4-31b-it:free',
+    ]);
+  } finally {
+    globalThis.fetch = origFetch;
+    if (prevOpenRouter === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = prevOpenRouter;
+  }
+});
+
+test('/api/ai/chat returns JSON-only friendly error only after exhausting all OpenRouter free models', async () => {
+  const prevOpenRouter = process.env.OPENROUTER_API_KEY;
+  const origFetch = globalThis.fetch;
+  const requestedModels: string[] = [];
+
+  globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as { model?: string };
+    requestedModels.push(String(body.model || ''));
+    return new Response(JSON.stringify({ error: { message: 'Rate limited', code: 429 } }), {
+      status: 429,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    process.env.OPENROUTER_API_KEY = 'sk-or-v1-exhaust-test';
+    const res = (await handler(
+      buildPostEvent('/api/ai/chat', { message: 'Plan a morning walk in Lisbon' }),
+      mockContext
+    )) as HandlerResponse;
+
+    assert.equal(res.statusCode, 429);
+    const json = JSON.parse(String(res.body || '{}')) as { error?: string; details?: string };
+    assert.equal(json.error, 'VOYEXA AI is temporarily unavailable. Please try again.');
+    assert.equal(json.details, undefined);
+    assert.deepEqual(requestedModels, [
+      'google/gemma-4-26b-a4b-it:free',
+      'qwen/qwen3.6-plus:free',
+      'openai/gpt-oss-120b:free',
+      'nvidia/nemotron-3-ultra-550b-a55b:free',
+      'google/gemma-4-31b-it:free',
+      'openrouter/free',
+    ]);
   } finally {
     globalThis.fetch = origFetch;
     if (prevOpenRouter === undefined) delete process.env.OPENROUTER_API_KEY;
@@ -173,7 +234,7 @@ test('All AI endpoints (/api/ai/chat, /api/ai/itinerary, /api/ai/packing, /api/a
 
     return new Response(
       JSON.stringify({
-        model: reqBody.model || 'google/gemma-4-31b-it:free',
+        model: reqBody.model || 'google/gemma-4-26b-a4b-it:free',
         choices: [{ message: { role: 'assistant', content: nextMockContent } }],
       }),
       { status: 200, headers: { 'Content-Type': 'application/json' } }
@@ -196,7 +257,7 @@ test('All AI endpoints (/api/ai/chat, /api/ai/itinerary, /api/ai/packing, /api/a
       model?: string;
     };
     assert.equal(chatJson.source, 'AI Suggestion');
-    assert.equal(chatJson.model, 'google/gemma-4-31b-it:free');
+    assert.equal(chatJson.model, 'google/gemma-4-26b-a4b-it:free');
     assert.ok(chatJson.reply?.includes('Kiyomizu-dera'));
 
     // 2. /api/ai/itinerary (structured JSON wrapped in markdown fences to test cleanup)
@@ -260,9 +321,13 @@ test('OPENROUTER_API_KEY stays strictly server-side, is documented in .env.examp
   assert.ok(envExample.includes('OPENROUTER_API_KEY='));
 
   const serverSrc = fs.readFileSync(path.join(ROOT, 'server.ts'), 'utf8');
-  assert.ok(serverSrc.includes('google/gemma-4-31b-it:free'));
+  assert.ok(serverSrc.includes('google/gemma-4-26b-a4b-it:free'));
+  assert.ok(serverSrc.includes('qwen/qwen3.6-plus:free'));
+  assert.ok(serverSrc.includes('openai/gpt-oss-120b:free'));
+  assert.ok(serverSrc.includes('nvidia/nemotron-3-ultra-550b-a55b:free'));
   assert.ok(serverSrc.includes('openrouter/free'));
   assert.ok(!serverSrc.includes('google/gemini-3.8-flash:free'));
+  assert.ok(serverSrc.includes('new AbortController()'));
 
   const viteCfg = fs.readFileSync(path.join(ROOT, 'vite.config.ts'), 'utf8');
   assert.ok(!viteCfg.includes('OPENROUTER_API_KEY'));

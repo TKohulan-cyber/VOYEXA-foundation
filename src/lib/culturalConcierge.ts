@@ -364,10 +364,12 @@ export function getAllOfflineCulturalGuides(): OfflineCulturalGuide[] {
 
 /**
  * Extracts speakable local phrases from an AI Cultural Concierge reply.
+ * Strictly requires an explicit BCP-47 language tag like `[ja-JP]` or `(ja-JP)`
+ * so ordinary advice sentences or "Tip:" bullets are never extracted as phrases.
  * Supports:
  *  - `- "Konnichiwa" (Hello) [ja-JP]`
- *  - `• **Arigatou** — Thank you [ja-JP]`
- *  - `"Sumimasen" (Excuse me)`
+ *  - `- "Ikura desu ka?" (ja-JP) — How much is this?`
+ *  - `• **Sumimasen** — Excuse me [ja-JP]`
  */
 export function extractSpeakablePhrases(
   text: string,
@@ -384,12 +386,18 @@ export function extractSpeakablePhrases(
     const phrase = rawPhrase.replace(/^[*_`"“”'\s]+|[*_`"“”'\s]+$/g, '').trim();
     const meaning = rawMeaning.replace(/^[*_`(\s\-—:]+|[*_`)\s.]+$/g, '').trim();
     if (!phrase || phrase.length < 2 || phrase.length > 60) return;
-    // Skip generic UI labels or disclaimers
+
+    // Require an explicit BCP-47 language code tag (e.g. ja-JP)
+    const normalizedLang = rawLang?.trim() ?? '';
+    if (!/^[a-z]{2}-[A-Z]{2}$/.test(normalizedLang)) return;
+
+    // Skip generic UI labels, disclaimers, or etiquette headings
     const lower = phrase.toLowerCase();
     if (
       lower.includes('ai suggestion') ||
       lower.includes('emergency') ||
-      lower.includes('verify locally')
+      lower.includes('verify locally') ||
+      /\b(tip|tips|tipping|note|etiquette|customs|dress code)\b/.test(lower)
     ) {
       return;
     }
@@ -397,35 +405,34 @@ export function extractSpeakablePhrases(
     if (seen.has(key)) return;
     seen.add(key);
 
-    const lang =
-      rawLang && /^[a-z]{2}(?:-[A-Z]{2})?$/i.test(rawLang.trim())
-        ? rawLang.trim()
-        : defaultLang;
-
     results.push({
       phrase,
       meaning: meaning || 'Local phrase',
-      lang,
+      lang: normalizedLang || defaultLang,
     });
   };
 
   const lines = text.split(/\r?\n/);
 
   for (const line of lines) {
-    // Pattern 1: - "Local Phrase" (English meaning) [bcp47-lang]
-    const quotedPattern =
-      /["“]([^"”]{2,60})["”]\s*(?:\(([^)]{2,80})\)|[-—:]\s*([^[\n]{2,80}))(?:\s*\[([a-z]{2}(?:-[A-Z]{2})?)\])?/gi;
+    // Pattern 1a: "Local Phrase" (English meaning) [ja-JP] or (ja-JP)
+    const quotedMeaningThenTag =
+      /["“]([^"”]{2,60})["”]\s*(?:\(([^)]{2,80})\)|[-—:]\s*([^[\n(]{2,80}))\s*[[(]([a-z]{2}-[A-Z]{2})[\])]/g;
     let match: RegExpExecArray | null;
-    while ((match = quotedPattern.exec(line)) !== null) {
-      const phrase = match[1];
-      const meaning = match[2] || match[3] || '';
-      const lang = match[4];
-      pushUnique(phrase, meaning, lang);
+    while ((match = quotedMeaningThenTag.exec(line)) !== null) {
+      pushUnique(match[1], match[2] || match[3] || '', match[4]);
     }
 
-    // Pattern 2: - **Local Phrase** — English meaning [bcp47-lang]
+    // Pattern 1b: "Local Phrase" (ja-JP) — English meaning
+    const quotedTagThenMeaning =
+      /["“]([^"”]{2,60})["”]\s*[[(]([a-z]{2}-[A-Z]{2})[\])]\s*(?:[-—:]\s*([^\n]{2,80}))?/g;
+    while ((match = quotedTagThenMeaning.exec(line)) !== null) {
+      pushUnique(match[1], match[3] || '', match[2]);
+    }
+
+    // Pattern 2: - **Local Phrase** — English meaning [ja-JP] or (ja-JP)
     const boldBulletPattern =
-      /^\s*[-*•]\s*\*\*([^*]{2,55})\*\*\s*(?:[-—:]\s*|\()([^[\n)]{2,80})\)?(?:\s*\[([a-z]{2}(?:-[A-Z]{2})?)\])?/i;
+      /^\s*[-*•]\s*\*\*([^*]{2,55})\*\*\s*(?:[-—:]\s*|\()([^[\n)]{2,80})\)?\s*[[(]([a-z]{2}-[A-Z]{2})[\])]/;
     const boldMatch = line.match(boldBulletPattern);
     if (boldMatch) {
       pushUnique(boldMatch[1], boldMatch[2], boldMatch[3]);

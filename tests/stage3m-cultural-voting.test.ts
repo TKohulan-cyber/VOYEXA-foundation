@@ -27,19 +27,23 @@ describe('Stage 3M — Royal Cultural Concierge & Shared Group Trip Voting', () 
     const aiSample = [
       'AI Suggestion — Dining etiquette in Kyoto:',
       '- Tipping is not customary in Japan.',
+      '- **Pro Tip**: Carry small coins for shrine offerings.',
       '- "Konnichiwa" (Hello / Good afternoon) [ja-JP]',
       '- "Arigatou gozaimasu" (Thank you very much) [ja-JP]',
+      '- "Ikura desu ka?" (ja-JP) — How much is this?',
       '- **Sumimasen** — Excuse me [ja-JP]',
       '- "Konnichiwa" (Hello duplicate) [ja-JP]',
     ].join('\n');
 
     const phrases = extractSpeakablePhrases(aiSample, 'en-US');
-    assert.equal(phrases.length, 3, 'Should extract 3 unique phrases and deduplicate Konnichiwa');
+    assert.equal(phrases.length, 4, 'Should extract 4 unique language-tagged phrases and ignore untagged tips');
     assert.equal(phrases[0].phrase, 'Konnichiwa');
     assert.equal(phrases[0].lang, 'ja-JP');
     assert.equal(phrases[1].phrase, 'Arigatou gozaimasu');
-    assert.equal(phrases[2].phrase, 'Sumimasen');
-    assert.equal(phrases[2].meaning, 'Excuse me');
+    assert.equal(phrases[2].phrase, 'Ikura desu ka?');
+    assert.equal(phrases[2].lang, 'ja-JP');
+    assert.equal(phrases[3].phrase, 'Sumimasen');
+    assert.equal(phrases[3].meaning, 'Excuse me');
   });
 
   it('covers all 12 editorial destinations offline and degrades gracefully when window.speechSynthesis is unavailable', () => {
