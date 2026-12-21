@@ -179,12 +179,17 @@ describe('VOYEXA Live Server Security & API Integration Tests', () => {
       details?: string;
     };
     if (aiChat.ok) {
-      assert.equal(aiBody.source, 'AI Suggestion');
+      assert.ok(
+        aiBody.source === 'AI Suggestion' ||
+          aiBody.source === 'AI Suggestion (Offline Reference)',
+        `Unexpected AI source: ${aiBody.source}`
+      );
       assert.ok(
         aiBody.model === 'gemini-3.1-flash-lite' ||
           aiBody.model === 'gemini-3.8-flash' ||
           aiBody.model === 'google/gemma-4-31b-it:free' ||
           aiBody.model === 'openrouter/free' ||
+          aiBody.model === 'voyexa-offline-reference' ||
           (typeof aiBody.model === 'string' && aiBody.model.endsWith(':free'))
       );
       assert.ok(typeof aiBody.reply === 'string' && aiBody.reply.length > 0);

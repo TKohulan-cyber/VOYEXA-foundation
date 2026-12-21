@@ -214,7 +214,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'ownerId', 'tripId', 'placeId', 'title', 'itemType', 'dayNumber',
-          'sortOrder', 'startTime', 'notes', 'latitude', 'longitude', 'source', 'updatedAt'
+          'sortOrder', 'startTime', 'notes', 'latitude', 'longitude', 'source', 'visited', 'updatedAt'
         ])
         && isValidId(data.id)
         && isValidId(data.ownerId)
@@ -229,6 +229,7 @@ service cloud.firestore {
         && (!('latitude' in data) || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90))
         && (!('longitude' in data) || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180))
         && (!('source' in data) || data.source in ['Verified', 'Partner-provided', 'Community', 'Editorial', 'AI Suggestion'])
+        && (!('visited' in data) || data.visited is bool)
         && data.updatedAt is timestamp;
     }
 
@@ -641,7 +642,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'tripId', 'addedByUid', 'addedByName', 'memberUids',
           'placeId', 'title', 'itemType', 'dayNumber', 'sortOrder',
-          'startTime', 'notes', 'latitude', 'longitude', 'source', 'updatedAt'
+          'startTime', 'notes', 'latitude', 'longitude', 'source', 'visited', 'updatedAt'
         ])
         && isValidId(data.id)
         && isValidId(data.tripId)
@@ -658,6 +659,7 @@ service cloud.firestore {
         && (!('latitude' in data) || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90))
         && (!('longitude' in data) || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180))
         && (!('source' in data) || data.source in ['Verified', 'Partner-provided', 'Community', 'Editorial', 'AI Suggestion'])
+        && (!('visited' in data) || data.visited is bool)
         && data.updatedAt is timestamp;
     }
 
@@ -1008,7 +1010,7 @@ service cloud.firestore {
           && isOwner(userId) && isVerifiedUser()
           && affectedKeys().hasOnly([
             'placeId', 'title', 'itemType', 'dayNumber', 'sortOrder', 'startTime',
-            'notes', 'latitude', 'longitude', 'source', 'updatedAt'
+            'notes', 'latitude', 'longitude', 'source', 'visited', 'updatedAt'
           ]);
         allow delete: if isValidId(userId) && isValidId(itemId) && isOwner(userId) && isVerifiedUser();
       }
@@ -1510,7 +1512,7 @@ service cloud.firestore {
               && incoming().memberUids == get(/databases/$(database)/documents/sharedTrips/$(tripId)).data.memberUids
               && affectedKeys().hasOnly([
                 'placeId', 'title', 'itemType', 'dayNumber', 'sortOrder', 'startTime',
-                'notes', 'latitude', 'longitude', 'source', 'memberUids', 'updatedAt'
+                'notes', 'latitude', 'longitude', 'source', 'visited', 'memberUids', 'updatedAt'
               ]))
             || isAdmin()
           );

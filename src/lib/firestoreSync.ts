@@ -423,6 +423,7 @@ export async function saveItineraryItemToCloud(
       payload.longitude = item.longitude;
     }
     if (item.source) payload.source = item.source;
+    if (typeof item.visited === 'boolean') payload.visited = item.visited;
 
     if (!snap.exists()) {
       await setDoc(ref, payload);
@@ -1858,6 +1859,7 @@ export async function saveSharedItineraryItemToCloud(
       payload.longitude = item.longitude;
     }
     if (item.source) payload.source = item.source;
+    if (typeof item.visited === 'boolean') payload.visited = item.visited;
 
     // Avoid calling getDoc() on non-existent docs (which fails strict resource-based allow get for non-admins)
     if (!isUpdate) {
@@ -2123,6 +2125,7 @@ export function subscribeUserCloudData(
             latitude: typeof data.latitude === 'number' ? data.latitude : undefined,
             longitude: typeof data.longitude === 'number' ? data.longitude : undefined,
             source: data.source,
+            visited: typeof data.visited === 'boolean' ? data.visited : undefined,
           };
         });
         callbacks.onItineraryItems(items);
@@ -2830,6 +2833,7 @@ export function subscribeUserCloudData(
                     addedByUid: typeof iData.addedByUid === 'string' ? iData.addedByUid : undefined,
                     addedByName:
                       typeof iData.addedByName === 'string' ? iData.addedByName : undefined,
+                    visited: typeof iData.visited === 'boolean' ? iData.visited : undefined,
                   };
                 });
                 sharedItemsByTrip.set(tripId, items);

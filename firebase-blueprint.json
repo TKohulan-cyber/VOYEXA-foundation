@@ -257,6 +257,7 @@
         "latitude": { "type": "number", "minimum": -90, "maximum": 90 },
         "longitude": { "type": "number", "minimum": -180, "maximum": 180 },
         "source": { "type": "string", "enum": ["Verified", "Partner-provided", "Community", "Editorial", "AI Suggestion"] },
+        "visited": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "ownerId", "tripId", "title", "itemType", "dayNumber", "sortOrder", "startTime", "notes", "updatedAt"]
@@ -717,6 +718,7 @@
         "latitude": { "type": "number", "minimum": -90, "maximum": 90 },
         "longitude": { "type": "number", "minimum": -180, "maximum": 180 },
         "source": { "type": "string", "enum": ["Verified", "Partner-provided", "Community", "Editorial", "AI Suggestion"] },
+        "visited": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [

@@ -4,6 +4,7 @@ import {
   Bookmark,
   Calendar,
   Camera,
+  Compass,
   Globe,
   HeartPulse,
   Map as MapIcon,
@@ -84,6 +85,7 @@ interface HomeViewProps {
   onSelectDestination: (destinationId: string) => void;
   onSelectPlace: (place: Place) => void;
   onOpenTrip: (tripId: string) => void;
+  onOpenTripFreeTime?: (tripId: string) => void;
   onOpenTripJournal: (tripId?: string) => void;
   onOpenAiConcierge: (prefill?: string) => void;
   onOpenTripWrapped?: () => void;
@@ -148,6 +150,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onSelectDestination,
   onSelectPlace,
   onOpenTrip,
+  onOpenTripFreeTime,
   onOpenTripJournal,
   onOpenAiConcierge,
   onOpenTripWrapped,
@@ -841,16 +844,28 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 )}
               </div>
 
-              <div className="relative z-10 mt-6">
+              <div className="relative z-10 mt-6 space-y-2">
                 {nextTrip ? (
-                  <button
-                    type="button"
-                    onClick={() => onOpenTrip(nextTrip.id)}
-                    className="voyexa-tap inline-flex min-h-[44px] w-full touch-manipulation items-center justify-center gap-2 rounded-xl bg-[#00D4FF] px-4 py-2.5 text-sm font-bold text-[#0B1F3B] shadow-md transition-all hover:bg-[#38E1FF] active:scale-95"
-                  >
-                    Open Planner
-                    <ArrowRight className="h-4 w-4 text-[#0B1F3B]" />
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => onOpenTrip(nextTrip.id)}
+                      className="voyexa-tap inline-flex min-h-[44px] w-full touch-manipulation items-center justify-center gap-2 rounded-xl bg-[#00D4FF] px-4 py-2.5 text-sm font-bold text-[#0B1F3B] shadow-md transition-all hover:bg-[#38E1FF] active:scale-95"
+                    >
+                      Open Planner
+                      <ArrowRight className="h-4 w-4 text-[#0B1F3B]" />
+                    </button>
+                    {onOpenTripFreeTime && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenTripFreeTime(nextTrip.id)}
+                        className="voyexa-tap inline-flex min-h-[44px] w-full touch-manipulation items-center justify-center gap-2 rounded-xl border border-[#00D4FF]/40 bg-white/10 px-4 py-2 text-xs font-semibold text-[#F5F7FA] backdrop-blur-md transition-colors hover:bg-white/18 motion-safe:active:scale-95"
+                      >
+                        <Compass className="h-3.5 w-3.5 text-[#00D4FF]" />
+                        Free Time Explorer
+                      </button>
+                    )}
+                  </>
                 ) : (
                   <button
                     type="button"

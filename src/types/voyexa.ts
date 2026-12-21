@@ -199,6 +199,7 @@ export interface ItineraryItem {
   source?: InfoSource;
   addedByUid?: string;
   addedByName?: string;
+  visited?: boolean;
 }
 
 export interface Expense {
@@ -314,6 +315,27 @@ export interface NomadCheckInRecord {
   destinationId: string;
   checkedInAt: string;
   statusMessage: string;
+}
+
+export type FreeTimeSpotCategory =
+  | 'Park & Garden'
+  | 'Town & Village Life'
+  | 'Rest & Shade'
+  | 'Viewpoint'
+  | 'Waterfront'
+  | 'Theatre & Performance';
+
+export interface FreeTimeSpot {
+  id: string;
+  destinationId: string;
+  name: string;
+  category: FreeTimeSpotCategory;
+  latitude: number;
+  longitude: number;
+  editorialNote: string;
+  quietTip: string;
+  infoSource: 'Editorial';
+  bookingHint?: string;
 }
 
 export interface TimeCapsule {

@@ -300,10 +300,22 @@ function VoyexaWorkspaceApp({ onOpenWaitlist }: VoyexaWorkspaceAppProps) {
   const [mapFocusDestId, setMapFocusDestId] = useState<string | null>(null);
   const [mapFocusHeritageDestId, setMapFocusHeritageDestId] = useState<string | null>(null);
   const [mapFocusNomadHubDestId, setMapFocusNomadHubDestId] = useState<string | null>(null);
+  const [mapFocusFreeTimeTarget, setMapFocusFreeTimeTarget] = useState<{
+    destinationId: string;
+    spotId?: string;
+  } | null>(null);
   const [autoTriggerSafeCorridor, setAutoTriggerSafeCorridor] = useState<boolean>(false);
   const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
   const [tripInitialTab, setTripInitialTab] = useState<
-    'itinerary' | 'checklist' | 'budget' | 'journal' | 'reservations' | 'group' | 'vault' | null
+    | 'itinerary'
+    | 'free_time'
+    | 'checklist'
+    | 'budget'
+    | 'journal'
+    | 'reservations'
+    | 'group'
+    | 'vault'
+    | null
   >(null);
   const [tripPrefillDestId, setTripPrefillDestId] = useState<string | null>(null);
   const [sandboxReservationPlace, setSandboxReservationPlace] = useState<Place | null>(null);
@@ -3260,6 +3272,11 @@ function VoyexaWorkspaceApp({ onOpenWaitlist }: VoyexaWorkspaceAppProps) {
               setTripInitialTab('itinerary');
               setActiveSection('trips');
             }}
+            onOpenTripFreeTime={(tripId) => {
+              setSelectedTripId(tripId);
+              setTripInitialTab('free_time');
+              setActiveSection('trips');
+            }}
             onOpenTripJournal={(tripId) => {
               if (tripId) {
                 setSelectedTripId(tripId);
@@ -3372,10 +3389,13 @@ function VoyexaWorkspaceApp({ onOpenWaitlist }: VoyexaWorkspaceAppProps) {
             focusDestinationId={mapFocusDestId}
             focusHeritageDestinationId={mapFocusHeritageDestId}
             focusNomadHubDestinationId={mapFocusNomadHubDestId}
+            focusFreeTimeDestinationId={mapFocusFreeTimeTarget?.destinationId ?? null}
+            focusFreeTimeSpotId={mapFocusFreeTimeTarget?.spotId ?? null}
             autoTriggerSafeCorridor={autoTriggerSafeCorridor}
             onClearFocusDestination={() => setMapFocusDestId(null)}
             onClearFocusHeritageDestination={() => setMapFocusHeritageDestId(null)}
             onClearFocusNomadHub={() => setMapFocusNomadHubDestId(null)}
+            onClearFocusFreeTime={() => setMapFocusFreeTimeTarget(null)}
             onClearAutoTriggerSafeCorridor={() => setAutoTriggerSafeCorridor(false)}
             onToggleSavePlace={handleToggleSavePlace}
             onToggleNomadCheckIn={handleToggleNomadCheckIn}
@@ -3745,6 +3765,39 @@ function VoyexaWorkspaceApp({ onOpenWaitlist }: VoyexaWorkspaceAppProps) {
                   dayNumber: newDay,
                 }).catch(() => {});
               }
+            }}
+            onToggleItineraryItemVisited={(itemId: string) => {
+              const sharedTarget = cloudSharedItems.find((i) => i.id === itemId);
+              if (sharedTarget && firebaseUser) {
+                const sharedTrip = sharedTripMap.get(sharedTarget.tripId);
+                if (sharedTrip) {
+                  void saveSharedItineraryItemToCloud(
+                    firebaseUser,
+                    state.profile.displayName,
+                    sharedTrip,
+                    { ...sharedTarget, visited: !sharedTarget.visited },
+                    true
+                  ).catch(() => {});
+                }
+                return;
+              }
+              const target = state.itineraryItems.find((i) => i.id === itemId);
+              if (!target) return;
+              const nextVisited = !target.visited;
+              const updatedItem: ItineraryItem = { ...target, visited: nextVisited };
+              setState((prev) => ({
+                ...prev,
+                itineraryItems: prev.itineraryItems.map((i) =>
+                  i.id === itemId ? updatedItem : i
+                ),
+              }));
+              if (firebaseUser) {
+                void saveItineraryItemToCloud(firebaseUser, updatedItem).catch(() => {});
+              }
+            }}
+            onShowFreeTimeOnMap={(destinationId: string, spotId?: string) => {
+              setMapFocusFreeTimeTarget({ destinationId, spotId });
+              setActiveSection('map');
             }}
             onDeleteItineraryItem={(itemId: string) => {
               const sharedTarget = cloudSharedItems.find((i) => i.id === itemId);

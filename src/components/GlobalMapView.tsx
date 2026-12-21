@@ -8,6 +8,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Compass,
   ConciergeBell,
   Copy,
   Download,
@@ -36,6 +37,7 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
+import { FREE_TIME_SPOTS } from '../data/freeTimeSpots';
 import {
   NOMAD_CHECKIN_OFFLINE_LABEL,
   NOMAD_SPOTS,
@@ -70,6 +72,7 @@ import { ThemeMode } from '../lib/theme';
 import {
   Destination,
   EmergencyContact,
+  FreeTimeSpot,
   HealthcareProvider,
   ItineraryItem,
   NomadCheckInRecord,
@@ -104,10 +107,13 @@ interface GlobalMapViewProps {
   focusDestinationId: string | null;
   focusHeritageDestinationId?: string | null;
   focusNomadHubDestinationId?: string | null;
+  focusFreeTimeDestinationId?: string | null;
+  focusFreeTimeSpotId?: string | null;
   autoTriggerSafeCorridor?: boolean;
   onClearFocusDestination: () => void;
   onClearFocusHeritageDestination?: () => void;
   onClearFocusNomadHub?: () => void;
+  onClearFocusFreeTime?: () => void;
   onClearAutoTriggerSafeCorridor?: () => void;
   onToggleSavePlace: (placeId: string) => void;
   onToggleNomadCheckIn?: (spot: NomadSpot) => void;
@@ -127,6 +133,7 @@ type LayerKey =
   | 'railwayStations'
   | 'busStations'
   | 'nomadHub'
+  | 'freeTimeSpots'
   | 'historicalTimelines'
   | 'attractions'
   | 'diningHotels'
@@ -154,6 +161,7 @@ type SelectedPin =
   | { kind: 'destination'; data: Destination }
   | { kind: 'heritage'; data: Destination }
   | { kind: 'nomadSpot'; data: NomadSpot }
+  | { kind: 'freeTimeSpot'; data: FreeTimeSpot }
   | { kind: 'transitHub'; data: TransitHub }
   | { kind: 'place'; data: Place }
   | { kind: 'healthcare'; data: HealthcareProvider }
@@ -192,6 +200,22 @@ function createNomadMarkerIcon(checkedIn: boolean): L.DivIcon {
     html,
     iconSize: [32, 32],
     iconAnchor: [16, 16],
+  });
+}
+
+function createFreeTimeMarkerIcon(isTheatre: boolean): L.DivIcon {
+  const bg = isTheatre ? 'linear-gradient(135deg,#F59E0B,#D97706)' : 'linear-gradient(135deg,#10B981,#047857)';
+  const border = isTheatre ? '#FEF3C7' : '#D1FAE5';
+  const ring = isTheatre ? 'rgba(245,158,11,0.3)' : 'rgba(16,185,129,0.3)';
+  const glyph = isTheatre
+    ? '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10s3-3 3-8"/><path d="M22 10s-3-3-3-8"/><path d="M10 2c0 4.4-3.6 8-8 8"/><path d="M14 2c0 4.4 3.6 8 8 8"/><path d="M2 10s2 2 2 5"/><path d="M22 10s-2 2-2 5"/><path d="M8 15h8"/><path d="M2 22v-1a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v1"/><path d="M14 22v-1a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v1"/></svg>'
+    : '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>';
+  const html = `<div style="display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:9999px;background:${bg};color:#FFFFFF;border:2px solid ${border};box-shadow:0 0 0 4px ${ring},0 4px 12px rgba(11,31,59,0.4);">${glyph}</div>`;
+  return L.divIcon({
+    className: 'voyexa-freetime-marker',
+    html,
+    iconSize: [30, 30],
+    iconAnchor: [15, 15],
   });
 }
 
@@ -285,10 +309,13 @@ export const GlobalMapView: React.FC<GlobalMapViewProps> = ({
   focusDestinationId,
   focusHeritageDestinationId = null,
   focusNomadHubDestinationId = null,
+  focusFreeTimeDestinationId = null,
+  focusFreeTimeSpotId = null,
   autoTriggerSafeCorridor = false,
   onClearFocusDestination,
   onClearFocusHeritageDestination,
   onClearFocusNomadHub,
+  onClearFocusFreeTime,
   onClearAutoTriggerSafeCorridor,
   onToggleSavePlace,
   onToggleNomadCheckIn,
@@ -319,6 +346,7 @@ export const GlobalMapView: React.FC<GlobalMapViewProps> = ({
     railwayStations: true,
     busStations: true,
     nomadHub: Boolean(focusNomadHubDestinationId),
+    freeTimeSpots: Boolean(focusFreeTimeDestinationId),
     historicalTimelines: false,
     attractions: true,
     diningHotels: true,
@@ -330,7 +358,11 @@ export const GlobalMapView: React.FC<GlobalMapViewProps> = ({
   const [selectedPin, setSelectedPin] = useState<SelectedPin | null>(null);
   const [activeHeritageModalDest, setActiveHeritageModalDest] = useState<Destination | null>(null);
   const [activeDestId, setActiveDestId] = useState<string>(
-    focusNomadHubDestinationId || focusHeritageDestinationId || focusDestinationId || 'kyoto'
+    focusFreeTimeDestinationId ||
+      focusNomadHubDestinationId ||
+      focusHeritageDestinationId ||
+      focusDestinationId ||
+      'kyoto'
   );
   const [routeTripId, setRouteTripId] = useState<string>('');
   const [routeProfile, setRouteProfile] = useState<'walking' | 'driving'>('walking');
@@ -497,6 +529,26 @@ export const GlobalMapView: React.FC<GlobalMapViewProps> = ({
     onClearFocusNomadHub?.();
   }, [focusNomadHubDestinationId, destinations, onClearFocusNomadHub]);
 
+  // Stage 7A: Fly to focused Free Time Spot when opened from Trips -> Free Time Explorer
+  useEffect(() => {
+    if (!focusFreeTimeDestinationId || !mapRef.current) return;
+    setLayers((prev) => ({ ...prev, freeTimeSpots: true }));
+    const targetSpot =
+      (focusFreeTimeSpotId
+        ? FREE_TIME_SPOTS.find((s) => s.id === focusFreeTimeSpotId)
+        : null) ?? FREE_TIME_SPOTS.find((s) => s.destinationId === focusFreeTimeDestinationId);
+    const dest = destinations.find((d) => d.id === focusFreeTimeDestinationId);
+    if (targetSpot) {
+      setActiveDestId(targetSpot.destinationId);
+      mapRef.current.flyTo([targetSpot.latitude, targetSpot.longitude], 14, { duration: 0.9 });
+      setSelectedPin({ kind: 'freeTimeSpot', data: targetSpot });
+    } else if (dest) {
+      setActiveDestId(dest.id);
+      mapRef.current.flyTo([dest.latitude, dest.longitude], 13, { duration: 0.9 });
+    }
+    onClearFocusFreeTime?.();
+  }, [focusFreeTimeDestinationId, focusFreeTimeSpotId, destinations, onClearFocusFreeTime]);
+
   // Render markers according to enabled layers
   useEffect(() => {
     const group = markerLayerRef.current;
@@ -608,6 +660,22 @@ export const GlobalMapView: React.FC<GlobalMapViewProps> = ({
         marker.on('click', () => {
           setActiveDestId(spot.destinationId);
           setSelectedPin({ kind: 'nomadSpot', data: spot });
+        });
+        marker.addTo(group);
+      });
+    }
+
+    if (layers.freeTimeSpots) {
+      FREE_TIME_SPOTS.forEach((spot) => {
+        const isTheatre = spot.category === 'Theatre & Performance';
+        const marker = L.marker([spot.latitude, spot.longitude], {
+          icon: createFreeTimeMarkerIcon(isTheatre),
+          title: `${spot.name} (${spot.category} · Editorial)`,
+          zIndexOffset: 650,
+        });
+        marker.on('click', () => {
+          setActiveDestId(spot.destinationId);
+          setSelectedPin({ kind: 'freeTimeSpot', data: spot });
         });
         marker.addTo(group);
       });
@@ -1258,6 +1326,7 @@ export const GlobalMapView: React.FC<GlobalMapViewProps> = ({
                   ['railwayStations', 'Railway Stations', '#7C3AED'],
                   ['busStations', 'Bus Stations', '#059669'],
                   ['nomadHub', 'Nomad Hub (Wi-Fi & Work)', '#00D4FF'],
+                  ['freeTimeSpots', 'Free Time Spots', '#10B981'],
                   ['historicalTimelines', 'Historical Timelines', '#F59E0B'],
                   ['attractions', 'Attractions & Hidden Gems', '#0F766E'],
                   ['diningHotels', 'Hotels & Restaurants', '#D97706'],
@@ -1331,6 +1400,8 @@ export const GlobalMapView: React.FC<GlobalMapViewProps> = ({
                     ? `Historical Heritage Pin · ${selectedPin.data.heritageSnapshot?.era ?? selectedPin.data.region}`
                     : selectedPin.kind === 'nomadSpot'
                     ? `Nomad Hub · ${selectedPin.data.spotType} · ${NOMAD_CHECKIN_OFFLINE_LABEL}`
+                    : selectedPin.kind === 'freeTimeSpot'
+                    ? `Free Time · ${selectedPin.data.category} · ${selectedPin.data.infoSource}`
                     : selectedPin.kind === 'transitHub'
                     ? `${selectedPin.data.hubType} · ${selectedPin.data.code} · ${selectedPin.data.serviceCoverage}`
                     : selectedPin.kind === 'destination'
@@ -1435,6 +1506,39 @@ export const GlobalMapView: React.FC<GlobalMapViewProps> = ({
                       onClick={() => onSelectDestinationDetail(spot.destinationId)}
                       className="voyexa-tap min-h-[44px] touch-manipulation rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white transition-all hover:bg-white/15 active:scale-95"
                     >
+                      Destination Guide
+                    </button>
+                  </div>
+                </>
+              );
+            })()}
+
+            {selectedPin.kind === 'freeTimeSpot' && (() => {
+              const spot = selectedPin.data;
+              const isTheatre = spot.category === 'Theatre & Performance';
+              return (
+                <>
+                  <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-200">
+                    {spot.editorialNote}
+                  </p>
+                  <p className="mt-2.5 rounded-xl border border-slate-200/80 bg-[#F5F7FA] px-3 py-2 text-[11px] leading-relaxed text-slate-600 dark:border-[#1E3A63] dark:bg-[#0B1F3B]/80 dark:text-slate-300">
+                    <strong className="font-semibold text-[#0B1F3B] dark:text-[#F5F7FA]">
+                      Quiet tip:
+                    </strong>{' '}
+                    {spot.quietTip}
+                  </p>
+                  {isTheatre && spot.bookingHint && (
+                    <p className="mt-2.5 rounded-xl border border-amber-400/45 bg-amber-50 px-3 py-2 text-[11px] font-medium leading-relaxed text-amber-900 dark:border-amber-400/35 dark:bg-amber-950/40 dark:text-amber-200">
+                      {spot.bookingHint}
+                    </p>
+                  )}
+                  <div className="mt-4 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onSelectDestinationDetail(spot.destinationId)}
+                      className="voyexa-tap inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl bg-[#0B1F3B] px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-[#132E54] motion-safe:active:scale-95 dark:bg-[#00D4FF] dark:text-[#0B1F3B] dark:hover:bg-[#38E1FF]"
+                    >
+                      <Compass className="h-3.5 w-3.5" />
                       Destination Guide
                     </button>
                   </div>

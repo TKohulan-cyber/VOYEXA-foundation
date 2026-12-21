@@ -12,6 +12,7 @@ import {
   Camera,
   Check,
   CheckSquare,
+  Compass,
   ConciergeBell,
   Copy,
   Download,
@@ -71,6 +72,7 @@ import { optimizeDayRoute } from '../lib/routeOptimizer';
 import { DecryptedResearchContent } from '../lib/researchNotebook';
 import { calculateAge, getTripDurationDays } from '../lib/storage';
 import { ExpenseCategoryBreakdownCard } from './ExpenseCategoryBreakdownCard';
+import { FreeTimeExplorerCard } from './FreeTimeExplorerCard';
 import { ItineraryPrintExportModal } from './ItineraryPrintExportModal';
 import { TripPosterModal } from './TripPosterModal';
 import {
@@ -78,6 +80,7 @@ import {
   Destination,
   DestinationCategory,
   Expense,
+  FreeTimeSpot,
   FxRatesSnapshot,
   ItineraryItem,
   JournalEntry,
@@ -167,6 +170,7 @@ interface TripsViewProps {
   selectedTripId: string | null;
   initialWorkspaceTab?:
     | 'itinerary'
+    | 'free_time'
     | 'checklist'
     | 'budget'
     | 'journal'
@@ -217,6 +221,8 @@ interface TripsViewProps {
     updatedItems: ItineraryItem[]
   ) => Promise<void> | void;
   onChangeItemDay: (itemId: string, newDay: number) => void;
+  onToggleItineraryItemVisited?: (itemId: string) => void;
+  onShowFreeTimeOnMap?: (destinationId: string, spotId?: string) => void;
   onDeleteItineraryItem: (itemId: string) => void;
   onAddExpense: (expense: Expense) => void;
   onDeleteExpense: (expenseId: string) => void;
@@ -326,6 +332,8 @@ export const TripsView: React.FC<TripsViewProps> = ({
   onReorderDayItems,
   onApplyRescheduledItems,
   onChangeItemDay,
+  onToggleItineraryItemVisited,
+  onShowFreeTimeOnMap,
   onDeleteItineraryItem,
   onAddExpense,
   onDeleteExpense,
@@ -370,8 +378,19 @@ export const TripsView: React.FC<TripsViewProps> = ({
   const [collabBusy, setCollabBusy] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [workspaceTab, setWorkspaceTab] = useState<
-    'itinerary' | 'checklist' | 'budget' | 'journal' | 'reservations' | 'group' | 'vault'
+    | 'itinerary'
+    | 'free_time'
+    | 'checklist'
+    | 'budget'
+    | 'journal'
+    | 'reservations'
+    | 'group'
+    | 'vault'
   >('itinerary');
+  const [recentlyVisitedPrompt, setRecentlyVisitedPrompt] = useState<{
+    tripId: string;
+    stopName: string;
+  } | null>(null);
   const [activeDay, setActiveDay] = useState(1);
   const [posterOpen, setPosterOpen] = useState(false);
   const [printExportOpen, setPrintExportOpen] = useState(false);
@@ -1497,6 +1516,18 @@ export const TripsView: React.FC<TripsViewProps> = ({
               </button>
               <button
                 type="button"
+                onClick={() => setWorkspaceTab('free_time')}
+                className={`voyexa-tap inline-flex min-h-[44px] touch-manipulation items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold whitespace-nowrap shrink-0 transition-all active:scale-95 ${
+                  workspaceTab === 'free_time'
+                    ? 'bg-[#0B1F3B] text-white shadow-sm dark:bg-[#00D4FF] dark:text-[#0B1F3B]'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#183864]'
+                }`}
+              >
+                <Compass className="h-4 w-4 text-[#00D4FF] dark:text-current" />
+                Free Time
+              </button>
+              <button
+                type="button"
                 onClick={() => setWorkspaceTab('checklist')}
                 className={`voyexa-tap inline-flex min-h-[44px] touch-manipulation items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold whitespace-nowrap shrink-0 transition-all active:scale-95 ${
                   workspaceTab === 'checklist'
@@ -1642,7 +1673,45 @@ export const TripsView: React.FC<TripsViewProps> = ({
 
           {/* SUB-TAB 1: ITINERARY, PACKING ASSISTANT & DAY MAP */}
           {workspaceTab === 'itinerary' && (
-            <div className="grid gap-6 lg:grid-cols-12">
+            <div className="space-y-5">
+              {recentlyVisitedPrompt && recentlyVisitedPrompt.tripId === activeTrip.id && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#00D4FF]/45 bg-[#00D4FF]/10 px-4 py-3.5 backdrop-blur-md dark:border-[#00D4FF]/40 dark:bg-[#0D274A]/85"
+                >
+                  <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                    <Compass className="mt-0.5 h-4 w-4 shrink-0 text-[#0284C7] dark:text-[#00D4FF]" />
+                    <p className="text-xs leading-relaxed text-[#0B1F3B] dark:text-[#F5F7FA]">
+                      Finished <strong>{recentlyVisitedPrompt.stopName}</strong>? You have free
+                      time — explore nearby parks, town squares, shaded rest spots, or a local
+                      theatre.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWorkspaceTab('free_time');
+                        setRecentlyVisitedPrompt(null);
+                      }}
+                      className="voyexa-tap inline-flex min-h-[44px] shrink-0 touch-manipulation items-center gap-1.5 rounded-xl bg-[#0B1F3B] px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-[#132E54] motion-safe:active:scale-95 dark:bg-[#00D4FF] dark:text-[#0B1F3B] dark:hover:bg-[#38E1FF]"
+                    >
+                      <Compass className="h-3.5 w-3.5" />
+                      Open Free Time Explorer
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRecentlyVisitedPrompt(null)}
+                      aria-label="Dismiss free time suggestion"
+                      className="voyexa-tap inline-flex min-h-[44px] min-w-[44px] shrink-0 touch-manipulation items-center justify-center rounded-xl border border-[#00D4FF]/35 text-[#0B1F3B] transition-colors hover:bg-[#00D4FF]/15 dark:text-[#00D4FF]"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
+              <div className="grid gap-6 lg:grid-cols-12">
               <div className="space-y-5 lg:col-span-7">
                 {/* AI Curated Itinerary & Packing Assistant Banner */}
                 <div className="voyexa-royal-card rounded-2xl p-6">
@@ -1923,6 +1992,43 @@ export const TripsView: React.FC<TripsViewProps> = ({
                                 </button>
                               );
                             })()}
+                            {onToggleItineraryItemVisited && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const willBeVisited = !item.visited;
+                                  onToggleItineraryItemVisited(item.id);
+                                  if (willBeVisited) {
+                                    setRecentlyVisitedPrompt({
+                                      tripId: activeTrip.id,
+                                      stopName: item.title,
+                                    });
+                                  } else if (recentlyVisitedPrompt?.stopName === item.title) {
+                                    setRecentlyVisitedPrompt(null);
+                                  }
+                                }}
+                                aria-pressed={Boolean(item.visited)}
+                                aria-label={
+                                  item.visited
+                                    ? `Mark ${item.title} as not visited`
+                                    : `Mark ${item.title} as visited`
+                                }
+                                className={`voyexa-tap inline-flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold backdrop-blur-md transition-colors motion-safe:active:scale-95 ${
+                                  item.visited
+                                    ? 'border-[#00D4FF]/65 bg-[#00D4FF]/18 text-[#0B1F3B] dark:border-[#00D4FF]/65 dark:bg-[#00D4FF]/20 dark:text-[#00D4FF]'
+                                    : 'border-slate-200/90 bg-white/80 text-slate-600 hover:bg-slate-100 dark:border-[#1E3A63] dark:bg-[#112A4D]/80 dark:text-slate-300 dark:hover:bg-[#183864]'
+                                }`}
+                              >
+                                <Check
+                                  className={`h-3.5 w-3.5 ${
+                                    item.visited
+                                      ? 'text-[#0284C7] dark:text-[#00D4FF]'
+                                      : 'text-slate-400'
+                                  }`}
+                                />
+                                <span>{item.visited ? 'Visited' : 'Mark Visited'}</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => onMoveItineraryItem(item.id, 'up')}
@@ -2064,7 +2170,49 @@ export const TripsView: React.FC<TripsViewProps> = ({
                   />
                 </div>
               </div>
+              </div>
             </div>
+          )}
+
+          {/* SUB-TAB 1B: FREE TIME EXPLORER (100% OFFLINE EDITORIAL) */}
+          {workspaceTab === 'free_time' && (
+            <FreeTimeExplorerCard
+              trip={activeTrip}
+              destination={activeDestination}
+              places={places}
+              itineraryItems={activeTripItems}
+              activeDay={activeDay}
+              tripDaysCount={tripDaysCount}
+              onAddSpotToDay={(spot: FreeTimeSpot, dayNumber: number) => {
+                const existingCount = activeTripItems.filter(
+                  (i) => i.dayNumber === dayNumber
+                ).length;
+                const newItem: ItineraryItem = {
+                  id: `itm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                  tripId: activeTrip.id,
+                  title: spot.name,
+                  itemType: spot.category === 'Theatre & Performance' ? 'Activity' : 'Attraction',
+                  dayNumber,
+                  sortOrder: existingCount,
+                  startTime: spot.category === 'Theatre & Performance' ? '18:30' : '15:00',
+                  notes: spot.bookingHint
+                    ? `${spot.editorialNote} ${spot.bookingHint}`
+                    : `${spot.editorialNote} Quiet tip: ${spot.quietTip}`,
+                  latitude: spot.latitude,
+                  longitude: spot.longitude,
+                  source: 'Editorial',
+                };
+                onAddItineraryItem(newItem);
+                onToast(`Added ${spot.name} to Day ${dayNumber} (Editorial · offline).`);
+              }}
+              onShowSpotOnMap={(destinationId, spotId) => {
+                if (onShowFreeTimeOnMap) {
+                  onShowFreeTimeOnMap(destinationId, spotId);
+                } else {
+                  onToast('Open the Global Map and toggle "Free Time Spots" to inspect this pin.');
+                }
+              }}
+            />
           )}
 
           {/* SUB-TAB 3: TRAVEL JOURNAL (DURING TRAVELLING) */}
