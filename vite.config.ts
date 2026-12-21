@@ -10,6 +10,39 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      // Dev-only safeguard: vite-plugin-pwa still resolves /@vite-plugin-pwa/pwa-entry-point-loaded
+      // even when devOptions.enabled is false, and its registerDevSW() unconditionally calls
+      // import.meta.hot.send('vite-pwa-plugin:dev-ready'), throwing SendBeforeConnectError when HMR
+      // is disabled or disconnected. Serve a harmless no-op module in dev only; production builds are unaffected.
+      {
+        name: 'stub-pwa-dev-sw-entrypoint',
+        apply: 'serve',
+        enforce: 'pre',
+        resolveId(id: string) {
+          const cleanId = id.split('?')[0];
+          if (cleanId === '/@vite-plugin-pwa/pwa-entry-point-loaded') {
+            return '\0voyexa:noop-pwa-dev-sw';
+          }
+        },
+        load(id: string) {
+          if (id === '\0voyexa:noop-pwa-dev-sw') {
+            return 'export default function registerDevSW() {}\n';
+          }
+        },
+        configureServer(server) {
+          server.middlewares.use((req, res, next) => {
+            const urlPath = (req.url ?? '').split('?')[0];
+            if (urlPath === '/@vite-plugin-pwa/pwa-entry-point-loaded') {
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+              res.setHeader('Cache-Control', 'no-store');
+              res.end('export default function registerDevSW() {}\n');
+              return;
+            }
+            next();
+          });
+        },
+      },
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png', 'sw-notifications.js'],

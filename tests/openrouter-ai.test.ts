@@ -4,9 +4,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { HandlerContext, HandlerEvent, HandlerResponse } from '@netlify/functions';
 import { handler } from '../netlify/functions/api';
-import { generateAiText } from '../server';
+import { buildOfflineCompanionFallback, generateAiText } from '../server';
 
 const ROOT = process.cwd();
+
+const EXPECTED_FREE_MODELS = [
+  'z-ai/glm-5.3:free',
+  'nvidia/nemotron-3.5-lightning:free',
+  'google/gemma-4-26b-a4b-it:free',
+  'nvidia/nemotron-3.5-super-vl:free',
+  'openrouter/free',
+];
 
 function buildPostEvent(eventPath: string, payload: unknown): HandlerEvent {
   return {
@@ -33,7 +41,7 @@ function buildPostEvent(eventPath: string, payload: unknown): HandlerEvent {
 
 const mockContext = {} as HandlerContext;
 
-test('generateAiText routes through OpenRouter primary free model when OPENROUTER_API_KEY is set or GEMINI_API_KEY starts with sk-or-', async () => {
+test('generateAiText sends a single OpenRouter native fallback request with :free models only and AbortController signal', async () => {
   const prevOpenRouter = process.env.OPENROUTER_API_KEY;
   const prevGemini = process.env.GEMINI_API_KEY;
   const origFetch = globalThis.fetch;
@@ -53,7 +61,7 @@ test('generateAiText routes through OpenRouter primary free model when OPENROUTE
 
     return new Response(
       JSON.stringify({
-        model: String(body.model || 'google/gemma-4-26b-a4b-it:free'),
+        model: 'nvidia/nemotron-3.5-lightning:free',
         choices: [
           {
             message: {
@@ -74,20 +82,22 @@ test('generateAiText routes through OpenRouter primary free model when OPENROUTE
 
     const res1 = await generateAiText('System rules here', 'Best morning tip for Kyoto?');
     assert.equal(res1.provider, 'openrouter');
-    assert.equal(res1.model, 'google/gemma-4-26b-a4b-it:free');
+    assert.equal(res1.model, 'nvidia/nemotron-3.5-lightning:free');
     assert.ok(res1.text.includes('Kyoto temples'));
-    assert.equal(capturedCalls.length, 1);
+    assert.equal(capturedCalls.length, 1, 'Must issue exactly ONE HTTP request using OpenRouter native fallback');
     assert.equal(capturedCalls[0].url, 'https://openrouter.ai/api/v1/chat/completions');
     assert.equal(capturedCalls[0].headers.Authorization, 'Bearer sk-or-v1-test-openrouter-key');
     assert.equal(capturedCalls[0].headers['Content-Type'], 'application/json');
-    assert.equal(capturedCalls[0].hasSignal, true, 'Must attach AbortController signal for per-request timeout');
-    assert.equal(capturedCalls[0].body.model, 'google/gemma-4-26b-a4b-it:free');
+    assert.equal(capturedCalls[0].hasSignal, true, 'Must attach AbortController signal for strict 8s timeout');
+    assert.equal(capturedCalls[0].body.model, 'z-ai/glm-5.3:free');
+    assert.equal(capturedCalls[0].body.route, 'fallback');
+    assert.deepEqual(capturedCalls[0].body.models, EXPECTED_FREE_MODELS);
     assert.deepEqual(capturedCalls[0].body.messages, [
       { role: 'system', content: 'System rules here' },
       { role: 'user', content: 'Best morning tip for Kyoto?' },
     ]);
 
-    // Case 2: GEMINI_API_KEY starting with sk-or- automatically routes through OpenRouter
+    // Case 2: GEMINI_API_KEY starting with sk-or- routes through OpenRouter
     delete process.env.OPENROUTER_API_KEY;
     process.env.GEMINI_API_KEY = 'sk-or-v1-fallback-in-gemini-env';
 
@@ -95,7 +105,7 @@ test('generateAiText routes through OpenRouter primary free model when OPENROUTE
     assert.equal(res2.provider, 'openrouter');
     assert.equal(capturedCalls.length, 2);
     assert.equal(capturedCalls[1].headers.Authorization, 'Bearer sk-or-v1-fallback-in-gemini-env');
-    assert.equal(capturedCalls[1].body.model, 'google/gemma-4-26b-a4b-it:free');
+    assert.equal(capturedCalls[1].body.route, 'fallback');
   } finally {
     globalThis.fetch = origFetch;
     if (prevOpenRouter === undefined) delete process.env.OPENROUTER_API_KEY;
@@ -105,106 +115,59 @@ test('generateAiText routes through OpenRouter primary free model when OPENROUTE
   }
 });
 
-test('generateAiText rotates across free models on 429, 502, timeout/AbortError, and network failures until one succeeds', async () => {
+test('/api/ai/chat serves deterministic offline fallback for matched intents and HTTP 503 for unmatched prompts when OpenRouter fails', async () => {
   const prevOpenRouter = process.env.OPENROUTER_API_KEY;
   const origFetch = globalThis.fetch;
-  const requestedModels: string[] = [];
+  let fetchCount = 0;
 
-  globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
-    const body = JSON.parse(String(init?.body ?? '{}')) as { model?: string };
-    const model = String(body.model || '');
-    requestedModels.push(model);
-
-    if (model === 'google/gemma-4-26b-a4b-it:free') {
-      return new Response(JSON.stringify({ error: { message: 'Provider returned error', code: 429 } }), {
-        status: 429,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-    if (model === 'qwen/qwen3.6-plus:free') {
-      return new Response(JSON.stringify({ error: { message: 'Bad Gateway', code: 502 } }), {
-        status: 502,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-    if (model === 'openai/gpt-oss-120b:free') {
-      const abortErr = new Error('The operation was aborted due to timeout');
-      abortErr.name = 'AbortError';
-      throw abortErr;
-    }
-    if (model === 'nvidia/nemotron-3-ultra-550b-a55b:free') {
-      throw new TypeError('fetch failed');
-    }
-
-    return new Response(
-      JSON.stringify({
-        model,
-        choices: [
-          {
-            message: {
-              role: 'assistant',
-              content: 'AI Suggestion: Fallback model succeeded cleanly.',
-            },
-          },
-        ],
-      }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } }
-    );
+  globalThis.fetch = (async () => {
+    fetchCount++;
+    const err = new Error('OpenRouter request timed out after 8000ms');
+    err.name = 'AbortError';
+    throw err;
   }) as typeof fetch;
 
   try {
-    process.env.OPENROUTER_API_KEY = 'sk-or-v1-fallback-test';
-    const result = await generateAiText('System rules', 'Suggest a day trip from Tokyo');
-    assert.equal(result.provider, 'openrouter');
-    assert.equal(result.model, 'google/gemma-4-31b-it:free');
-    assert.ok(result.text.includes('Fallback model succeeded'));
-    assert.deepEqual(requestedModels, [
-      'google/gemma-4-26b-a4b-it:free',
-      'qwen/qwen3.6-plus:free',
-      'openai/gpt-oss-120b:free',
-      'nvidia/nemotron-3-ultra-550b-a55b:free',
-      'google/gemma-4-31b-it:free',
-    ]);
-  } finally {
-    globalThis.fetch = origFetch;
-    if (prevOpenRouter === undefined) delete process.env.OPENROUTER_API_KEY;
-    else process.env.OPENROUTER_API_KEY = prevOpenRouter;
-  }
-});
+    process.env.OPENROUTER_API_KEY = 'sk-or-v1-timeout-test';
 
-test('/api/ai/chat returns JSON-only friendly error only after exhausting all OpenRouter free models', async () => {
-  const prevOpenRouter = process.env.OPENROUTER_API_KEY;
-  const origFetch = globalThis.fetch;
-  const requestedModels: string[] = [];
-
-  globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
-    const body = JSON.parse(String(init?.body ?? '{}')) as { model?: string };
-    requestedModels.push(String(body.model || ''));
-    return new Response(JSON.stringify({ error: { message: 'Rate limited', code: 429 } }), {
-      status: 429,
-      headers: { 'Content-Type': 'application/json' },
-    });
-  }) as typeof fetch;
-
-  try {
-    process.env.OPENROUTER_API_KEY = 'sk-or-v1-exhaust-test';
-    const res = (await handler(
-      buildPostEvent('/api/ai/chat', { message: 'Plan a morning walk in Lisbon' }),
+    // Matched intent: Kyoto itinerary
+    const kyotoRes = (await handler(
+      buildPostEvent('/api/ai/chat', { message: 'Suggest a 3-day budget cultural walk in Kyoto' }),
       mockContext
     )) as HandlerResponse;
+    assert.equal(kyotoRes.statusCode, 200);
+    assert.equal(fetchCount, 1, 'Only one native fallback request should be made before falling back offline');
+    const kyotoJson = JSON.parse(String(kyotoRes.body || '{}')) as {
+      reply?: string;
+      source?: string;
+      offlineFallback?: boolean;
+      intent?: string;
+    };
+    assert.equal(kyotoJson.source, 'AI Suggestion (Offline Reference)');
+    assert.equal(kyotoJson.offlineFallback, true);
+    assert.equal(kyotoJson.intent, 'kyoto-itinerary');
+    assert.ok(kyotoJson.reply?.includes('Day 1:'));
+    assert.ok(kyotoJson.reply?.toLowerCase().includes('no live prices'));
+    assert.ok(kyotoJson.reply?.toLowerCase().includes('medical advice'));
 
-    assert.equal(res.statusCode, 429);
-    const json = JSON.parse(String(res.body || '{}')) as { error?: string; details?: string };
-    assert.equal(json.error, 'VOYEXA AI is temporarily unavailable. Please try again.');
-    assert.equal(json.details, undefined);
-    assert.deepEqual(requestedModels, [
-      'google/gemma-4-26b-a4b-it:free',
-      'qwen/qwen3.6-plus:free',
-      'openai/gpt-oss-120b:free',
-      'nvidia/nemotron-3-ultra-550b-a55b:free',
-      'google/gemma-4-31b-it:free',
-      'openrouter/free',
-    ]);
+    // Verify all 5 offline fallback intents exist with guardrails
+    assert.equal(buildOfflineCompanionFallback('High-altitude packing list for Cusco')?.intent, 'cusco-packing');
+    assert.equal(buildOfflineCompanionFallback('Ella hidden gems local tips')?.intent, 'ella-hidden-gems');
+    assert.equal(buildOfflineCompanionFallback('Kyoto temple etiquette and tipping')?.intent, 'etiquette-tipping');
+    assert.equal(buildOfflineCompanionFallback('Multi-currency budget tips for travel')?.intent, 'budget-tips');
+
+    // Unmatched intent returns friendly JSON HTTP 503
+    const unmatchedRes = (await handler(
+      buildPostEvent('/api/ai/chat', { message: 'Tell me about astronomy observatories in Chile' }),
+      mockContext
+    )) as HandlerResponse;
+    assert.equal(unmatchedRes.statusCode, 503);
+    const unmatchedJson = JSON.parse(String(unmatchedRes.body || '{}')) as {
+      error?: string;
+      details?: string;
+    };
+    assert.equal(unmatchedJson.error, 'VOYEXA AI is temporarily unavailable. Please try again.');
+    assert.equal(unmatchedJson.details, undefined);
   } finally {
     globalThis.fetch = origFetch;
     if (prevOpenRouter === undefined) delete process.env.OPENROUTER_API_KEY;
@@ -212,7 +175,7 @@ test('/api/ai/chat returns JSON-only friendly error only after exhausting all Op
   }
 });
 
-test('All AI endpoints (/api/ai/chat, /api/ai/itinerary, /api/ai/packing, /api/ai/image-search) work end-to-end via OpenRouter with AI Suggestion labels', async () => {
+test('All AI endpoints (/api/ai/chat, /api/ai/itinerary, /api/ai/image-search) work end-to-end via OpenRouter native fallback', async () => {
   const prevOpenRouter = process.env.OPENROUTER_API_KEY;
   const origFetch = globalThis.fetch;
 
@@ -221,11 +184,15 @@ test('All AI endpoints (/api/ai/chat, /api/ai/itinerary, /api/ai/packing, /api/a
   globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
     const reqBody = JSON.parse(String(init?.body ?? '{}')) as {
       model?: string;
+      models?: string[];
+      route?: string;
       messages?: Array<{ role: string; content: unknown }>;
     };
+    assert.equal(reqBody.route, 'fallback');
+    assert.deepEqual(reqBody.models, EXPECTED_FREE_MODELS);
+
     const userMsg = reqBody.messages?.[1]?.content;
     if (Array.isArray(userMsg)) {
-      // Confirm multimodal image_url payload structure
       const imgPart = userMsg.find(
         (p) => typeof p === 'object' && p !== null && (p as { type?: string }).type === 'image_url'
       );
@@ -234,7 +201,7 @@ test('All AI endpoints (/api/ai/chat, /api/ai/itinerary, /api/ai/packing, /api/a
 
     return new Response(
       JSON.stringify({
-        model: reqBody.model || 'google/gemma-4-26b-a4b-it:free',
+        model: reqBody.model || 'z-ai/glm-5.3:free',
         choices: [{ message: { role: 'assistant', content: nextMockContent } }],
       }),
       { status: 200, headers: { 'Content-Type': 'application/json' } }
@@ -257,10 +224,10 @@ test('All AI endpoints (/api/ai/chat, /api/ai/itinerary, /api/ai/packing, /api/a
       model?: string;
     };
     assert.equal(chatJson.source, 'AI Suggestion');
-    assert.equal(chatJson.model, 'google/gemma-4-26b-a4b-it:free');
+    assert.equal(chatJson.model, 'z-ai/glm-5.3:free');
     assert.ok(chatJson.reply?.includes('Kiyomizu-dera'));
 
-    // 2. /api/ai/itinerary (structured JSON wrapped in markdown fences to test cleanup)
+    // 2. /api/ai/itinerary (fenced JSON cleanup)
     nextMockContent =
       '```json\n{"summary":"Relaxed 2-day Kyoto plan","items":[{"dayNumber":1,"startTime":"09:00","title":"Fushimi Inari","itemType":"Attraction","notes":"Morning walk"}]}\n```';
     const itinRes = (await handler(
@@ -285,7 +252,7 @@ test('All AI endpoints (/api/ai/chat, /api/ai/itinerary, /api/ai/packing, /api/a
     assert.equal(itinJson.summary, 'Relaxed 2-day Kyoto plan');
     assert.equal(itinJson.items?.length, 1);
 
-    // 3. /api/ai/image-search (multimodal OpenRouter support)
+    // 3. /api/ai/image-search (multimodal OpenRouter)
     nextMockContent = JSON.stringify({
       summary: 'Red torii gates along a forested hillside path',
       primaryQuery: 'Kyoto temple',
@@ -294,7 +261,8 @@ test('All AI endpoints (/api/ai/chat, /api/ai/itinerary, /api/ai/packing, /api/a
     });
     const imgRes = (await handler(
       buildPostEvent('/api/ai/image-search', {
-        imageDataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2m8AAAAASUVORK5CYII=',
+        imageDataUrl:
+          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2m8AAAAASUVORK5CYII=',
         language: 'en',
         catalogDestinations: ['Kyoto', 'Ella'],
       }),
@@ -316,17 +284,20 @@ test('All AI endpoints (/api/ai/chat, /api/ai/itinerary, /api/ai/packing, /api/a
   }
 });
 
-test('OPENROUTER_API_KEY stays strictly server-side, is documented in .env.example, and retired free slugs are removed from server.ts', () => {
+test('OPENROUTER_API_KEY stays strictly server-side, dead free models are removed, and every fallback entry is free', () => {
   const envExample = fs.readFileSync(path.join(ROOT, '.env.example'), 'utf8');
   assert.ok(envExample.includes('OPENROUTER_API_KEY='));
 
   const serverSrc = fs.readFileSync(path.join(ROOT, 'server.ts'), 'utf8');
-  assert.ok(serverSrc.includes('google/gemma-4-26b-a4b-it:free'));
-  assert.ok(serverSrc.includes('qwen/qwen3.6-plus:free'));
-  assert.ok(serverSrc.includes('openai/gpt-oss-120b:free'));
-  assert.ok(serverSrc.includes('nvidia/nemotron-3-ultra-550b-a55b:free'));
-  assert.ok(serverSrc.includes('openrouter/free'));
+  for (const model of EXPECTED_FREE_MODELS) {
+    assert.ok(model.endsWith(':free') || model === 'openrouter/free', `Model must be free: ${model}`);
+    assert.ok(serverSrc.includes(model), `server.ts must include ${model}`);
+  }
+  assert.ok(!serverSrc.includes('qwen/qwen3.6-plus:free'));
+  assert.ok(!serverSrc.includes('openai/gpt-oss-120b:free'));
   assert.ok(!serverSrc.includes('google/gemini-3.8-flash:free'));
+  assert.ok(serverSrc.includes('OPENROUTER_TIMEOUT_MS = 8_000'));
+  assert.ok(serverSrc.includes("route: 'fallback'"));
   assert.ok(serverSrc.includes('new AbortController()'));
 
   const viteCfg = fs.readFileSync(path.join(ROOT, 'vite.config.ts'), 'utf8');
@@ -338,7 +309,10 @@ test('OPENROUTER_API_KEY stays strictly server-side, is documented in .env.examp
       if (entry.isDirectory()) scanClientDir(full);
       else if (/\.(ts|tsx|js|jsx)$/.test(entry.name)) {
         const text = fs.readFileSync(full, 'utf8');
-        assert.ok(!text.includes('OPENROUTER_API_KEY'), `Client file ${full} must not reference OPENROUTER_API_KEY`);
+        assert.ok(
+          !text.includes('OPENROUTER_API_KEY'),
+          `Client file ${full} must not reference OPENROUTER_API_KEY`
+        );
       }
     }
   };

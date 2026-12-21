@@ -19,16 +19,15 @@ const GEMINI_PRIMARY_MODEL = 'gemini-3.1-flash-lite';
 const GEMINI_FALLBACK_MODEL = 'gemini-3.8-flash';
 const GEMINI_MODELS = [GEMINI_PRIMARY_MODEL, GEMINI_FALLBACK_MODEL] as const;
 const OPENROUTER_API_URL = 'https://openrouter.ai/api/v1/chat/completions';
-const OPENROUTER_PER_REQUEST_TIMEOUT_MS = 12_000;
+const OPENROUTER_TIMEOUT_MS = 8_000;
+const OPENROUTER_PRIMARY_MODEL = 'z-ai/glm-5.3:free';
 const OPENROUTER_FREE_MODELS = [
+  'z-ai/glm-5.3:free',
+  'nvidia/nemotron-3.5-lightning:free',
   'google/gemma-4-26b-a4b-it:free',
-  'qwen/qwen3.6-plus:free',
-  'openai/gpt-oss-120b:free',
-  'nvidia/nemotron-3-ultra-550b-a55b:free',
-  'google/gemma-4-31b-it:free',
+  'nvidia/nemotron-3.5-super-vl:free',
   'openrouter/free',
 ] as const;
-const OPENROUTER_RETRYABLE_STATUSES = new Set([404, 408, 429, 500, 502, 503, 504]);
 const app = express();
 
 app.set('trust proxy', 1);
@@ -227,105 +226,93 @@ async function callOpenRouterChat(
     { role: 'user', content: userContent },
   ];
 
-  const executeRequest = async (model: string, includeResponseFormat: boolean) => {
+  const controller = new AbortController();
+  const startedAt = Date.now();
+  const timeoutHandle = setTimeout(() => {
+    controller.abort(
+      new Error(`OpenRouter request timed out after ${OPENROUTER_TIMEOUT_MS}ms`)
+    );
+  }, OPENROUTER_TIMEOUT_MS);
+
+  const executeSingleFallbackRequest = async (includeResponseFormat: boolean) => {
     const body: Record<string, unknown> = {
-      model,
+      model: OPENROUTER_PRIMARY_MODEL,
+      models: [...OPENROUTER_FREE_MODELS],
+      route: 'fallback',
       messages,
     };
     if (includeResponseFormat) {
       body.response_format = { type: 'json_object' };
     }
 
-    const controller = new AbortController();
-    const timeoutHandle = setTimeout(() => {
-      controller.abort(
-        new Error(`OpenRouter request timed out after ${OPENROUTER_PER_REQUEST_TIMEOUT_MS}ms (model=${model})`)
-      );
-    }, OPENROUTER_PER_REQUEST_TIMEOUT_MS);
+    const res = await fetch(OPENROUTER_API_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+        'HTTP-Referer': process.env.APP_URL?.trim() || 'https://voyexa-foundation.netlify.app',
+        'X-Title': 'VOYEXA',
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
 
+    const rawBody = await res.text();
+    let parsed: OpenRouterCompletionResponse | null = null;
     try {
-      const res = await fetch(OPENROUTER_API_URL, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-          'HTTP-Referer': process.env.APP_URL?.trim() || 'https://voyexa-foundation.netlify.app',
-          'X-Title': 'VOYEXA',
-        },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      });
-
-      const rawBody = await res.text();
-      let parsed: OpenRouterCompletionResponse | null = null;
-      try {
-        parsed = JSON.parse(rawBody) as OpenRouterCompletionResponse;
-      } catch {
-        parsed = null;
-      }
-
-      return { res, rawBody, parsed };
-    } finally {
-      clearTimeout(timeoutHandle);
+      parsed = JSON.parse(rawBody) as OpenRouterCompletionResponse;
+    } catch {
+      parsed = null;
     }
+
+    return { res, rawBody, parsed };
   };
 
-  let lastError: unknown;
-  for (const model of OPENROUTER_FREE_MODELS) {
-    try {
-      let attempt = await executeRequest(model, wantsJson);
-      if (!attempt.res.ok && wantsJson && attempt.res.status === 400) {
-        attempt = await executeRequest(model, false);
-      }
-
-      if (!attempt.res.ok) {
-        const errMsg =
-          attempt.parsed?.error?.message ||
-          attempt.rawBody.slice(0, 300) ||
-          `OpenRouter HTTP ${attempt.res.status}`;
-        const err = new Error(`OpenRouter API Error (${attempt.res.status}): ${errMsg}`) as Error & {
-          status?: number;
-        };
-        err.status = attempt.res.status;
-        lastError = err;
-        console.error(`OpenRouter API Error (model=${model}):`, getSafeGeminiErrorMessage(err));
-
-        if (attempt.res.status === 401 || attempt.res.status === 403) {
-          throw err;
-        }
-        if (OPENROUTER_RETRYABLE_STATUSES.has(attempt.res.status)) {
-          continue;
-        }
-        continue;
-      }
-
-      const content = extractOpenRouterMessageText(attempt.parsed?.choices?.[0]?.message?.content);
-      if (!content.trim()) {
-        lastError = new Error(`OpenRouter returned an empty response (model=${model}).`);
-        console.error(`OpenRouter empty response (model=${model}) — trying next free model.`);
-        continue;
-      }
-
-      return {
-        text: content,
-        model: attempt.parsed?.model || model,
-      };
-    } catch (error: unknown) {
-      lastError = error;
-      const errObj = error as { status?: number; name?: string };
-      if (errObj?.status === 401 || errObj?.status === 403) {
-        throw error;
-      }
-      const isTimeout = errObj?.name === 'AbortError' || errObj?.name === 'TimeoutError';
-      console.error(
-        `OpenRouter ${isTimeout ? 'timeout' : 'error'} (model=${model}):`,
-        getSafeGeminiErrorMessage(error)
-      );
-      // Immediately proceed to next free model in the rotation chain
+  try {
+    let attempt = await executeSingleFallbackRequest(wantsJson);
+    const elapsedMs = Date.now() - startedAt;
+    if (
+      !attempt.res.ok &&
+      wantsJson &&
+      attempt.res.status === 400 &&
+      elapsedMs < OPENROUTER_TIMEOUT_MS - 1_000
+    ) {
+      attempt = await executeSingleFallbackRequest(false);
     }
-  }
 
-  throw lastError instanceof Error ? lastError : new Error('OpenRouter free models are temporarily unavailable.');
+    if (!attempt.res.ok) {
+      const errMsg =
+        attempt.parsed?.error?.message ||
+        attempt.rawBody.slice(0, 300) ||
+        `OpenRouter HTTP ${attempt.res.status}`;
+      const err = new Error(`OpenRouter API Error (${attempt.res.status}): ${errMsg}`) as Error & {
+        status?: number;
+      };
+      err.status = attempt.res.status;
+      console.error('OpenRouter native fallback error:', getSafeGeminiErrorMessage(err));
+      throw err;
+    }
+
+    const content = extractOpenRouterMessageText(attempt.parsed?.choices?.[0]?.message?.content);
+    if (!content.trim()) {
+      throw new Error('OpenRouter returned an empty response.');
+    }
+
+    return {
+      text: content,
+      model: attempt.parsed?.model || OPENROUTER_PRIMARY_MODEL,
+    };
+  } catch (error: unknown) {
+    const errObj = error as { name?: string };
+    const isTimeout = errObj?.name === 'AbortError' || errObj?.name === 'TimeoutError';
+    console.error(
+      `OpenRouter ${isTimeout ? 'timeout' : 'error'}:`,
+      getSafeGeminiErrorMessage(error)
+    );
+    throw error;
+  } finally {
+    clearTimeout(timeoutHandle);
+  }
 }
 
 export async function generateAiText(
@@ -986,6 +973,144 @@ const ConciergeReqSchema = z.object({
     .optional(),
 });
 
+export function buildOfflineCompanionFallback(
+  message: string
+): { intent: string; reply: string } | null {
+  const lower = message.toLowerCase();
+
+  // 1. Cusco / high-altitude packing
+  if (
+    /\b(cusco|peru|high[- ]altitude|altitude)\b/.test(lower) &&
+    /\b(pack|packing|gear|clothes|clothing|checklist|bring)\b/.test(lower)
+  ) {
+    return {
+      intent: 'cusco-packing',
+      reply: [
+        'AI Suggestion (Offline Reference) — High-Altitude Packing Essentials:',
+        '',
+        '**Clothing**',
+        '- Moisture-wicking thermal base layers for cool mornings and evenings.',
+        '- Breathable mid-layer fleece and a packable windproof/rain shell.',
+        '- Warm socks, beanie, and lightweight gloves for chilly nights.',
+        '',
+        '**Footwear**',
+        '- Broken-in walking or hiking shoes with reliable grip for cobblestones.',
+        '',
+        '**Gear**',
+        '- Refillable insulated water bottle, sunglasses, and a compact daypack.',
+        '',
+        '**Toiletries & Documents**',
+        '- High-SPF sunscreen, moisturizing lip balm, and personal travel essentials.',
+        '- Printed and offline-vault copies of your passport, insurance, and tickets.',
+        '',
+        'Guardrail note: No live prices, weather forecasts, or medical advice. For altitude health questions, consult a qualified clinician before travel.',
+      ].join('\n'),
+    };
+  }
+
+  // 2. Kyoto 3-day itinerary
+  if (
+    /\bkyoto\b/.test(lower) &&
+    /\b(itinerary|day|days|plan|walk|trip|budget|cultural|route)\b/.test(lower)
+  ) {
+    return {
+      intent: 'kyoto-itinerary',
+      reply: [
+        'AI Suggestion (Offline Reference) — 3-Day Budget Cultural Walk in Kyoto:',
+        '',
+        '### Day 1: Southern Shrines & Market Walk',
+        '- Morning: **Fushimi Inari Taisha** — Walk the vermilion torii path early for quieter trails.',
+        '- Lunch: **Nishiki Market** — Browse seasonal street snacks and local pantry stalls.',
+        '- Afternoon: **Gion Hanamikoji** — Stroll preserved wooden lanes while respecting resident privacy.',
+        '',
+        '### Day 2: Bamboo Grove & Northern Temples',
+        '- 08:00: **Arashiyama Bamboo Grove** — Early walk along the bamboo footpath and riverside.',
+        '- 11:30: **Kinkaku-ji (Golden Pavilion)** — View the gold-leaf pavilion and garden pond.',
+        '',
+        '### Day 3: Canal Gardens & Riverside Evening',
+        '- Morning: **Philosopher\'s Path** — Follow the quiet canal footpath between small shrines.',
+        '- Evening: **Pontocho Alley** — Relaxed evening walk beside the Kamogawa River.',
+        '',
+        'Guardrail note: No live prices, confirmed opening hours, booking availability, or medical advice. Verify schedules locally before visiting.',
+      ].join('\n'),
+    };
+  }
+
+  // 3. Ella hidden gems / Local Eyes tips
+  if (/\bella\b/.test(lower) && /\b(hidden|gem|gems|local|tip|tips|secret|viewpoint)\b/.test(lower)) {
+    return {
+      intent: 'ella-hidden-gems',
+      reply: [
+        'AI Suggestion (Offline Reference) — Ella "Local Eyes" Tips:',
+        '',
+        '1. **Sunrise rhythm near Nine Arches Bridge** — Arrive shortly after dawn for cooler air and softer valley mist before midday crowds.',
+        '2. **Quiet ridge walk on Little Adam\'s Peak** — Take the morning path through surrounding tea hills and carry plenty of drinking water.',
+        '3. **Upper waterfall trail pacing** — Start early for hillside viewpoints and confirm current trail conditions with local guides before heading out.',
+        '',
+        'Guardrail note: No live prices, confirmed train timetables, weather guarantees, or medical advice. Always verify trail conditions locally.',
+      ].join('\n'),
+    };
+  }
+
+  // 4. Cultural etiquette, tipping & safe phrases
+  if (/\b(etiquette|tipping|customs|dress\s*code|manners|sacred|polite\s+phrase|phrases?)\b/.test(lower)) {
+    const isKyotoOrJapan = /\b(kyoto|japan|tokyo|osaka)\b/.test(lower);
+    return {
+      intent: 'etiquette-tipping',
+      reply: isKyotoOrJapan
+        ? [
+            'AI Suggestion (Offline Reference) — Kyoto Cultural Etiquette & Safe Phrases:',
+            '',
+            '**Cultural Etiquette**',
+            '- Speak softly inside shrines and temples, remove shoes where indicated, and follow posted photography rules.',
+            '- Avoid eating while walking on crowded shrine paths or narrow historic lanes.',
+            '',
+            '**Tipping & Customs**',
+            '- Tipping is generally not customary in Japan; a polite bow and thank you are appreciated.',
+            '',
+            '**Safe Local Phrases**',
+            '- "Konnichiwa" (Hello / Good afternoon) [ja-JP]',
+            '- "Arigatou gozaimasu" (Thank you very much) [ja-JP]',
+            '- "Sumimasen" (Excuse me / Pardon me) [ja-JP]',
+            '- "Ikura desu ka?" (How much is this?) [ja-JP]',
+            '',
+            'Guardrail note: General cultural reference only — no live prices, official advisories, or medical advice.',
+          ].join('\n')
+        : [
+            'AI Suggestion (Offline Reference) — Respectful Travel Etiquette & Tipping:',
+            '',
+            '**Cultural Etiquette**',
+            '- Observe local dress codes at religious or heritage sites (typically covering shoulders and knees).',
+            '- Ask permission before photographing people, artisans, or private interiors.',
+            '',
+            '**Tipping & Customs**',
+            '- Tipping expectations vary widely by country; check whether a service charge is already included before adding gratuity.',
+            '',
+            'Guardrail note: General cultural reference only — no live prices, official advisories, or medical advice.',
+          ].join('\n'),
+    };
+  }
+
+  // 5. Multi-currency & travel budget tips
+  if (/\b(budget|multi[- ]currency|currency|fx|exchange|saving\s+money|money)\b/.test(lower)) {
+    return {
+      intent: 'budget-tips',
+      reply: [
+        'AI Suggestion (Offline Reference) — Multi-Currency Travel Budget Tips:',
+        '',
+        '- Group daily spending by category (Accommodation, Food & Dining, Transport, Activities) inside VOYEXA Trips to monitor your cap offline.',
+        '- Keep a small backup amount of local currency for markets or rural transit that do not accept cards.',
+        '- Compare foreign transaction terms with your bank before departing and decline unnecessary dynamic currency conversion prompts.',
+        '- Log receipts in their original currency so your trip summary reflects realistic running totals.',
+        '',
+        'Guardrail note: No live prices, real-time FX guarantees, financial advice, or medical advice. Verify exchange rates directly with your payment provider.',
+      ].join('\n'),
+    };
+  }
+
+  return null;
+}
+
 async function handleAiCompanionChat(req: Request, res: Response): Promise<void> {
   const parsed = ConciergeReqSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -993,10 +1118,27 @@ async function handleAiCompanionChat(req: Request, res: Response): Promise<void>
     return;
   }
 
-  if (!hasAiProviderConfigured()) {
+  const sendOfflineOrError = () => {
+    const offlineFallback = buildOfflineCompanionFallback(parsed.data.message);
+    if (offlineFallback) {
+      res.status(200).json({
+        reply: offlineFallback.reply,
+        source: 'AI Suggestion (Offline Reference)',
+        mode: parsed.data.mode ?? 'general',
+        model: 'voyexa-offline-reference',
+        offlineFallback: true,
+        intent: offlineFallback.intent,
+        generatedAt: new Date().toISOString(),
+      });
+      return;
+    }
     res.status(503).json({
       error: 'VOYEXA AI is temporarily unavailable. Please try again.',
     });
+  };
+
+  if (!hasAiProviderConfigured()) {
+    sendOfflineOrError();
     return;
   }
 
@@ -1045,9 +1187,7 @@ For example: - "Konnichiwa" (Hello / Good afternoon) [ja-JP]. Only include polit
   } catch (error: unknown) {
     const details = getSafeGeminiErrorMessage(error);
     console.error('AI API Error (/api/ai/chat):', details);
-    res.status(getGeminiHttpStatus(error, details)).json({
-      error: 'VOYEXA AI is temporarily unavailable. Please try again.',
-    });
+    sendOfflineOrError();
   }
 }
 

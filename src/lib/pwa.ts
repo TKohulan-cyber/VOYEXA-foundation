@@ -94,25 +94,27 @@ export function initPwaLifecycle(): void {
       updateSnapshot({ swActive: Boolean(navigator.serviceWorker.controller) });
     });
 
-    try {
-      registerSW({
-        immediate: true,
-        onOfflineReady() {
-          updateSnapshot({ offlineReady: true, swActive: true });
-        },
-        onRegisteredSW(_swUrl, registration) {
-          if (registration) {
-            updateSnapshot({
-              swActive: Boolean(registration.active || navigator.serviceWorker.controller),
-            });
-          }
-        },
-        onRegisterError(err) {
-          console.warn('VOYEXA Service Worker registration skipped:', err);
-        },
-      });
-    } catch {
-      // Non-blocking in restricted iframe/sandbox contexts
+    if (!import.meta.env.DEV) {
+      try {
+        registerSW({
+          immediate: true,
+          onOfflineReady() {
+            updateSnapshot({ offlineReady: true, swActive: true });
+          },
+          onRegisteredSW(_swUrl, registration) {
+            if (registration) {
+              updateSnapshot({
+                swActive: Boolean(registration.active || navigator.serviceWorker.controller),
+              });
+            }
+          },
+          onRegisterError(err) {
+            console.warn('VOYEXA Service Worker registration skipped:', err);
+          },
+        });
+      } catch {
+        // Non-blocking in restricted iframe/sandbox contexts
+      }
     }
   }
 }
